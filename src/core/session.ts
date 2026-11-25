@@ -1,0 +1,65 @@
+import type { Message } from '../types.js';
+import type { LLMClient } from './llm.js';
+
+export class ChatSession {
+    private messages: Message[] = [];
+
+    constructor(
+        private readonly llm: LLMClient,
+        systemPrompt: string
+    ) {
+        // TODO: 初始化 system message
+        this.messages.push({ role: 'system', content: systemPrompt });
+    }
+
+    async send(content: string): Promise<string> {
+        const userMessage: Message = {
+            role: 'user',
+            content,
+        };
+
+        // TODO: 构造临时请求上下文
+        const tempMessages = [...this.messages, userMessage];
+
+        // TODO: 调用 LLM
+        const response = await this.llm.chat(tempMessages);
+        // TODO: 成功后提交会话状态
+        this.messages = [...tempMessages, { role: 'assistant', content: response }];
+
+        // TODO: 返回结果
+        return response;
+    }
+
+    async *streamSend(
+        content: string
+    ): AsyncGenerator<string> {
+        // TODO: 构造 user message
+        const message: Message = { role: 'user', content };
+        // TODO: 构造临时上下文
+        const tempMessages = [...this.messages, message];
+
+        let streamContent = '';
+        // TODO: 调用 llm.streamChat()
+        for await (const chunk of this.llm.streamChat(tempMessages)) {
+            // TODO: 累积完整 assistant 回复
+            streamContent += chunk;
+
+            // TODO: 将每个文本片段 yield 给上层
+            yield chunk;
+        }
+
+
+        // TODO: 流式响应结束后，提交会话历史
+        this.messages = [...tempMessages, { role: 'assistant', content: streamContent }];
+    }
+
+    getHistory(): Message[] {
+        // TODO: 返回会话历史
+        return structuredClone(this.messages);
+    }
+
+    clear(): void {
+        // TODO: 清空历史，保留 system message
+        this.messages = [this.messages[0]!];
+    }
+}
