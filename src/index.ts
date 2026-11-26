@@ -7,6 +7,8 @@ import { stdin, stdout } from 'node:process';
 
 import { LLMClient } from './core/llm';
 import { ChatSession } from './core/session.js';
+import { getCurrentTimeTool } from './tools/get-current-time';
+import { ToolRegistry } from './tools/registry';
 
 const llm = new LLMClient({
   apiKey: process.env.LLM_API_KEY!,
@@ -15,9 +17,14 @@ const llm = new LLMClient({
 });
 
 
+const registry = new ToolRegistry();
+
+registry.register(getCurrentTimeTool);
+
 const session = new ChatSession(
   llm,
-  '你是一名资深前端研发助手，请简洁回答'
+  '你是一个前端研发助手，擅长回答前端相关问题，并且可以调用工具获取当前时间。',
+  registry
 );
 
 const rl = createInterface({
@@ -53,12 +60,12 @@ async function main(): Promise<void> {
           continue;
         default:
           try {
-            const iterator = session.streamSend(input);
-            stdout.write(`助手: `);
+            const res = await session.sendWithTools(input);
+            stdout.write(`助手: ${res}`);
 
-            for await (const chunk of iterator) {
-              stdout.write(chunk);
-            }
+            // for await (const chunk of iterator) {
+            //   stdout.write(chunk);
+            // }
             stdout.write('\n');
           } catch (error) {
             const message = error instanceof Error
