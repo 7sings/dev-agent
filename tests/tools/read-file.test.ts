@@ -1,0 +1,208 @@
+import {
+    describe,
+    it,
+    expect,
+    beforeEach,
+    afterEach,
+} from 'vitest';
+
+import path from 'node:path';
+import { writeFile, symlink } from 'node:fs/promises';
+
+import { readFileTool } from '../../src/tools/read-file.js';
+import { createWorkspace } from '../helpers/workspace.js';
+
+describe('readFileTool', () => {
+    let workspace: Awaited<ReturnType<typeof createWorkspace>>;
+
+    beforeEach(async () => {
+        workspace = await createWorkspace();
+    });
+
+    afterEach(async () => {
+        await workspace?.cleanup();
+    });
+
+    it('should read a TypeScript file', async () => {
+        const result = await readFileTool.execute({
+            path: 'src/core/agent.ts',
+        });
+
+        expect(result).toEqual({
+            path: path.join('src', 'core', 'agent.ts'),
+            content: 'export const agent = "test";',
+        });
+    });
+
+    it('should read an empty file', async () => {
+        await writeFile(
+            path.join(workspace.root, 'src/empty.ts'),
+            ''
+        );
+
+        const result = await readFileTool.execute({
+            path: 'src/empty.ts',
+        });
+
+        expect(result).toMatchObject({
+            content: '',
+        });
+    });
+
+    it('should preserve UTF-8 content', async () => {
+        const content = '你好，Agent 🚀';
+
+        await writeFile(
+            path.join(workspace.root, 'src/example.md'),
+            content,
+            'utf-8'
+        );
+
+        const result = await readFileTool.execute({
+            path: 'src/example.md',
+        });
+
+        expect(result).toMatchObject({
+            content,
+        });
+    });
+
+    it.each([
+        null,
+        undefined,
+        123,
+        'src/types.ts',
+        {},
+        { path: 123 },
+        { path: null },
+    ])('should reject invalid arguments: %j', async (args) => {
+        await expect(
+            readFileTool.execute(args)
+        ).rejects.toThrow();
+    });
+
+    it('should reject a directory', async () => {
+        await expect(
+            readFileTool.execute({
+                path: 'src/core',
+            })
+        ).rejects.toThrow();
+    });
+
+    it('should reject files outside src', async () => {
+        await expect(
+            readFileTool.execute({
+                path: '.env',
+            })
+        ).rejects.toThrow(
+            'Target path is outside the allowed root'
+        );
+    });
+
+    it.each([
+        'credentials.json',
+        'secrets.json',
+        'service-account.json',
+        '.env',
+        '.env.local',
+    ])('should reject sensitive files: %s', async (name) => {
+        await writeFile(
+            path.join(workspace.root, 'src', name),
+            'fake-secret'
+        );
+
+        await expect(
+            readFileTool.execute({
+                path: `src/${name}`,
+            })
+        ).rejects.toThrow();
+    });
+
+    it('should reject unsupported file extensions', async () => {
+        await writeFile(
+            path.join(workspace.root, 'src/image.png'),
+            Buffer.from([0, 1, 2, 3])
+        );
+
+        await expect(
+            readFileTool.execute({
+                path: 'src/image.png',
+            })
+        ).rejects.toThrow('Unsupported file type');
+    });
+
+    it('should allow a file of exactly 64 KiB', async () => {
+        const content = 'a'.repeat(64 * 1024);
+
+        await writeFile(
+            path.join(workspace.root, 'src/limit.ts'),
+            content
+        );
+
+        const result = await readFileTool.execute({
+            path: 'src/limit.ts',
+        });
+
+        expect(result).toMatchObject({
+            content,
+        });
+    });
+
+    it('should reject a file larger than 64 KiB', async () => {
+        await writeFile(
+            path.join(workspace.root, 'src/large.ts'),
+            'a'.repeat(64 * 1024 + 1)
+        );
+
+        await expect(
+            readFileTool.execute({
+                path: 'src/large.ts',
+            })
+        ).rejects.toThrow();
+    });
+
+    it('should reject symbolic links outside src', async () => {
+        await symlink(
+            path.join(workspace.root, '.env'),
+            path.join(workspace.root, 'src/link.ts')
+        );
+
+        await expect(
+            readFileTool.execute({
+                path: 'src/link.ts',
+            })
+        ).rejects.toThrow(
+            'Target path is outside the allowed root'
+        );
+    });
+
+    it('should reject a symlink pointing to a sensitive file', async () => {
+        const target = path.join(
+            workspace.root,
+            'src/secrets.json'
+        );
+
+        await writeFile(target, '{"key":"fake-secret"}');
+
+        await symlink(
+            target,
+            path.join(workspace.root, 'src/config.json')
+        );
+
+        await expect(
+            readFileTool.execute({
+                path: 'src/config.json',
+            })
+        ).rejects.toThrow(
+            'Access to sensitive files is not allowed'
+        );
+    });
+
+    it('should reject a nonexistent file', async () => {
+        await expect(
+            readFileTool.execute({
+                path: 'src/missing.ts',
+            })
+        ).rejects.toThrow();
+    });
+});

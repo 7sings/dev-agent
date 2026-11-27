@@ -9,6 +9,9 @@ import { LLMClient } from './core/llm';
 import { ChatSession } from './core/session.js';
 import { getCurrentTimeTool } from './tools/get-current-time';
 import { ToolRegistry } from './tools/registry';
+import { AgentRuntime } from './core/agent';
+import { listDirectoryTool } from './tools/list-directory';
+import { readFileTool } from './tools/read-file';
 
 const llm = new LLMClient({
   apiKey: process.env.LLM_API_KEY!,
@@ -19,12 +22,16 @@ const llm = new LLMClient({
 
 const registry = new ToolRegistry();
 
+const agent = new AgentRuntime(llm, registry);
+
 registry.register(getCurrentTimeTool);
+registry.register(listDirectoryTool);
+registry.register(readFileTool);
 
 const session = new ChatSession(
   llm,
   '你是一个前端研发助手，擅长回答前端相关问题，并且可以调用工具获取当前时间。',
-  registry
+  agent
 );
 
 const rl = createInterface({

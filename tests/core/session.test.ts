@@ -13,6 +13,7 @@ import { ToolRegistry } from '../../src/tools/registry.js';
 import type {
     ChatCompletionMessage,
 } from 'openai/resources/chat/completions';
+import { AgentRuntime } from '../../src/core/agent.js';
 
 const toolCallMessage: ChatCompletionMessage = {
     role: 'assistant',
@@ -57,11 +58,12 @@ describe('ChatSession.sendWithTools', () => {
         });
 
         registry = new ToolRegistry();
+        const agent = new AgentRuntime(llm, registry);
 
         session = new ChatSession(
             llm,
             'You are an assistant',
-            registry,
+            agent,
         );
     });
 
@@ -86,7 +88,6 @@ describe('ChatSession.sendWithTools', () => {
         const execute = vi
             .spyOn(registry, 'execute')
             .mockResolvedValueOnce('17:00:00');
-
         const result = await session.sendWithTools(
             '深圳现在几点？'
         );
@@ -113,26 +114,76 @@ describe('ChatSession.sendWithTools', () => {
         expect(history[3]).toMatchObject({
             role: 'tool',
             tool_call_id: 'call_001',
-            content: JSON.stringify('17:00:00'),
+            content: JSON.stringify({
+                success: true,
+                data: '17:00:00',
+            }),
         });
     });
 
-    it('should preserve history when tool execution fails', async () => {
-        vi.spyOn(llm, 'complete')
-            .mockResolvedValueOnce(toolCallMessage);
+    it('should commit history after handling a tool error', async () => {
+        const toolCallMessage: ChatCompletionMessage = {
+            role: 'assistant',
+            content: null,
+            refusal: null,
+            tool_calls: [
+                {
+                    id: 'call_001',
+                    type: 'function',
+                    function: {
+                        name: 'get_current_time',
+                        arguments: JSON.stringify({
+                            timezone: 'Asia/Shanghai',
+                        }),
+                    },
+                },
+            ],
+        };
 
-        vi.spyOn(registry, 'execute')
+        const finalMessage: ChatCompletionMessage = {
+            role: 'assistant',
+            content: '暂时无法查询时间',
+            refusal: null,
+        };
+
+        const complete = vi.spyOn(llm, 'complete')
+            .mockRejectedValue(new Error('Unexpected LLM call'))
+            .mockResolvedValueOnce(toolCallMessage)
+            .mockResolvedValueOnce(finalMessage);
+
+        const execute = vi.spyOn(registry, 'execute')
             .mockRejectedValueOnce(
                 new Error('Tool execution failed')
             );
 
         const before = session.getHistory();
 
-        await expect(
-            session.sendWithTools('深圳现在几点？')
-        ).rejects.toThrow('Tool execution failed');
+        const result = await session.sendWithTools(
+            '深圳现在几点？'
+        );
 
-        expect(session.getHistory()).toEqual(before);
+        expect(result).toBe('暂时无法查询时间');
+
+        expect(complete).toHaveBeenCalledTimes(2);
+        expect(execute).toHaveBeenCalledTimes(1);
+
+        expect(session.getHistory()).toEqual([
+            ...before,
+            {
+                role: 'user',
+                content: '深圳现在几点？',
+            },
+            toolCallMessage,
+            {
+                role: 'tool',
+                tool_call_id: 'call_001',
+                content: JSON.stringify({
+                    success: false,
+                    error: 'Tool execution failed',
+                }),
+            },
+            finalMessage,
+        ]);
     });
 
     it('should preserve history when second LLM request fails', async () => {
