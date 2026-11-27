@@ -4,9 +4,9 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**Current Progress: Day 2 / 28**
+**当前进度：Day 3 / 28**
 
-## Features
+## 功能
 
 ### 已实现
 
@@ -20,15 +20,18 @@
 - [x] Tool Registry 工具注册中心
 - [x] 工具参数基础运行时校验
 - [x] 单批次多工具调用
+- [x] 多轮 Agent Loop 与最大迭代次数限制
+- [x] 独立 AgentRuntime 与执行统计
+- [x] 结构化工具执行结果与错误反馈
+- [x] 目录探索、文件读取与基础访问控制
 - [x] 结构化模型响应
 - [x] 会话状态一致性管理
 - [x] 分层异常处理
 - [x] Vitest 自动化单元测试
 - [x] V8 测试覆盖率统计
 
-### Roadmap
+### 后续计划
 
-- [ ] Agent Loop
 - [ ] Streaming Function Calling
 - [ ] Zod 参数校验
 - [ ] 工具执行超时与重试
@@ -45,9 +48,9 @@
 - [ ] Tracing 与可观测性
 - [ ] Token 与成本管理
 
-## Tech Stack
+## 技术栈
 
-| Technology | Purpose |
+| 技术 | 用途 |
 |---|---|
 | TypeScript | 类型系统与应用开发 |
 | Node.js | JavaScript 运行时 |
@@ -61,28 +64,48 @@
 | Vitest | 自动化单元测试 |
 | V8 Coverage | 测试覆盖率统计 |
 
-## Project Structure
+## 项目结构
 
 ```text
 dev-agent/
 ├── src/
 │   ├── core/
 │   │   ├── llm.ts
-│   │   └── session.ts
+│   │   ├── session.ts
+│   │   └── agent.ts
 │   ├── tools/
 │   │   ├── types.ts
 │   │   ├── registry.ts
-│   │   └── get-current-time.ts
+│   │   ├── get-current-time.ts
+│   │   ├── list-directory.ts
+│   │   └── read-file.ts
+│   ├── utils/
+│   │   └── safe-path.ts
 │   ├── playground/
 │   │   └── function-calling.ts
 │   ├── types.ts
 │   └── index.ts
 ├── tests/
 │   ├── core/
-│   │   └── session.test.ts
-│   └── tools/
-│       ├── registry.test.ts
-│       └── get-current-time.test.ts
+│   │   ├── session.test.ts
+│   │   └── agent.test.ts
+│   ├── tools/
+│   │   ├── registry.test.ts
+│   │   ├── get-current-time.test.ts
+│   │   ├── list-directory.test.ts
+│   │   └── read-file.test.ts
+│   ├── utils/
+│   │   └── safe-path.test.ts
+│   └── helpers/
+│       └── workspace.ts
+├── docs/
+│   ├── roadmap.md
+│   ├── progress.md
+│   └── learning/
+│       ├── day01.md
+│       ├── day02.md
+│       └── day03.md
+├── AGENTS.md
 ├── .env.example
 ├── .gitignore
 ├── package.json
@@ -90,7 +113,7 @@ dev-agent/
 └── README.md
 ```
 
-## Architecture
+## 架构设计
 
 ```mermaid
 flowchart TD
@@ -103,16 +126,19 @@ flowchart TD
 
     CLI --> Session
     Session --> LLM
-    Session --> Registry
+    Session --> Agent["AgentRuntime"]
+    Agent --> LLM
+    Agent --> Registry
     LLM --> Provider
     Registry --> Tools
+    Tools --> SafePath["SafePath（文件工具）"]
 ```
 
 ### LLMClient
 
 负责模型通信与响应解析，不维护会话状态，也不负责执行工具。
 
-| Method | Description |
+| 方法 | 说明 |
 |---|---|
 | complete() | 返回完整的结构化 assistant message |
 | chat() | 返回纯文本响应 |
@@ -122,9 +148,9 @@ flowchart TD
 
 ### ChatSession
 
-负责会话管理与工具调用协调。
+负责会话管理与历史提交；工具调用协调委托给 AgentRuntime。
 
-| Method | Description |
+| 方法 | 说明 |
 |---|---|
 | send() | 普通文本对话 |
 | streamSend() | 流式文本对话 |
@@ -132,13 +158,24 @@ flowchart TD
 | getHistory() | 获取会话历史的独立副本 |
 | clear() | 清空历史并保留 System Prompt |
 
-使用临时上下文与成功后统一提交的策略，避免模型请求失败或工具执行失败造成会话状态污染。
+使用临时上下文与成功后统一提交的策略，在串行请求前提下，任务正常返回后提交历史；模型请求失败或迭代预算耗尽时不提交。已反馈给模型的工具错误可以随正常结束的任务一起提交。
+
+### AgentRuntime
+
+负责多轮模型请求、工具调用、结果反馈与终止控制，不直接维护会话状态。
+
+| 方法 | 说明 |
+|---|---|
+| run(messages, options) | 返回最终文本、完整工作上下文及执行统计 |
+| executeToolCall() | 内部方法，将单次工具调用转换为 tool message |
+
+`maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，最后一轮仍可执行工具；若无最终文本则超限退出。
 
 ### ToolRegistry
 
 负责工具注册、查询、Schema 收集与工具执行。
 
-| Method | Description |
+| 方法 | 说明 |
 |---|---|
 | register() | 注册工具并检查名称冲突 |
 | get() | 根据名称查询工具 |
@@ -147,50 +184,48 @@ flowchart TD
 
 新增工具无需修改核心分发逻辑。
 
-## Function Calling
+## Agent Loop 与 Function Calling
 
-LLM 负责工具选择与参数生成，应用程序负责参数校验、工具执行以及结果反馈。
+LLM 负责工具选择与参数生成，Runtime 负责执行、结果反馈和预算控制。
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant S as ChatSession
+    participant A as AgentRuntime
     participant L as LLMClient
     participant R as ToolRegistry
-
-    U->>S: User Input
-    S->>L: Messages + Tool Schemas
-    L-->>S: Assistant Message / Tool Calls
-
-    alt Text Response
-        S->>S: Commit History
-        S-->>U: Text Response
-    else Tool Calls
-        loop Each Tool Call
-            S->>R: Execute Tool
-            R-->>S: Tool Result
+    U->>S: 用户输入
+    S->>A: 临时上下文
+    loop 最大迭代次数内
+        A->>L: Messages + Tool Schemas
+        L-->>A: Assistant Message
+        alt 有 tool_calls
+            loop 每个工具调用
+                A->>R: 执行工具
+                R-->>A: 结果或异常
+                A->>A: 追加 tool message
+            end
+        else 最终文本
+            A-->>S: AgentResult
+            S->>S: 提交历史
+            S-->>U: 最终回复
+            Note over A,S: 正常结束循环
         end
-
-        S->>L: Messages + Tool Results
-        L-->>S: Final Assistant Message
-        S->>S: Validate and Commit History
-        S-->>U: Final Response
     end
 ```
 
-当前版本支持一次工具调用批次，其中可以包含多个工具调用请求。
+工具结果采用统一 JSON 协议：成功为 `{"success":true,"data":...}`，失败为 `{"success":false,"error":"..."}`，通过 `tool_call_id` 关联调用。普通工具错误反馈模型；LLM 请求失败、非法迭代配置、不支持的调用类型及预算耗尽直接终止。
 
-连续多轮工具调用将在 Agent Loop 阶段实现。
+## 快速开始
 
-## Getting Started
-
-### 1. Install Dependencies
+### 1. 安装依赖
 
 ```bash
 npm install
 ```
 
-### 2. Configure Environment Variables
+### 2. 配置环境变量
 
 ```bash
 cp .env.example .env
@@ -210,13 +245,13 @@ LLM_MODEL=your_model_id
 
 **不要将包含真实 API Key 的 .env 文件提交到 Git 仓库。**
 
-### 3. Run
+### 3. 启动 CLI
 
 ```bash
 npx tsx src/index.ts
 ```
 
-### 4. Function Calling Playground
+### 4. Function Calling 实验
 
 ```bash
 npx tsx src/playground/function-calling.ts
@@ -224,25 +259,27 @@ npx tsx src/playground/function-calling.ts
 
 独立验证模型决策、本地工具执行及工具结果反馈流程。
 
-### 5. Type Check
+### 5. 类型检查
 
 ```bash
 npx tsc --noEmit
 ```
 
-## CLI Commands
+## CLI 命令
 
-| Command | Description |
+| 命令 | 说明 |
 |---|---|
 | /history | 查看当前会话历史 |
 | /clear | 清空会话历史，保留 System Prompt |
 | /exit | 退出程序 |
 
-## Available Tools
+## 可用工具
 
-| Tool | Description |
+| 工具 | 说明 |
 |---|---|
 | get_current_time | 获取指定时区的当前时间 |
+| list_directory | 查看 src 内的目录结构 |
+| read_file | 读取 src 内允许的 UTF-8 文本文件 |
 
 示例参数：
 
@@ -252,7 +289,13 @@ npx tsc --noEmit
 }
 ```
 
-## Extending Tools
+### 文件工具访问边界
+
+路径相对于项目根目录，例如 `src/core/agent.ts`；CLI 应从项目根目录启动。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。
+
+这是可信本地工作区的基础控制，不是生产级沙箱；仍存在竞态及敏感信息识别不完整等风险。文件内容会进入模型上下文，不应将真实密钥交给工具。
+
+## 扩展工具
 
 每个工具由三个部分组成：
 
@@ -309,89 +352,99 @@ registry.register(echoTool);
 
 Registry 自动收集工具 Schema，并根据模型返回的工具名称执行对应实现。
 
-## Testing
+## 自动化测试
 
 使用 Vitest 进行单元测试，通过 Mock 隔离模型服务及其他外部依赖。
 
-### Run Tests
+### 运行测试
 
 ```bash
 npm test
 ```
 
-### Watch Mode
+### 监听模式
 
 ```bash
 npm run test:watch
 ```
 
-### Coverage
+### 覆盖率
 
 ```bash
 npm run test:coverage
 ```
 
-### Test Results
+### 测试结果
 
-Day 2 测试快照：
+Day 3 测试快照（2026-11-27）：7 个测试文件、109 个测试全部通过，耗时 208ms。
 
-| Module | Tests | Status |
-|---|---:|---|
-| ChatSession | 4 | Passed |
-| ToolRegistry | 9 | Passed |
-| getCurrentTimeTool | 19 | Passed |
-| Total | 32 | Passed |
+| 模块 | 测试数 |
+|---|---:|
+| ChatSession | 4 |
+| AgentRuntime | 24 |
+| ToolRegistry | 9 |
+| getCurrentTimeTool | 19 |
+| listDirectoryTool | 12 |
+| readFileTool | 23 |
+| SafePath | 18 |
+| 合计 | 109 |
 
-### Coverage Report
+### 覆盖率报告
 
-2026-11-26 实际测试结果：
-
-| Module | Statements | Branches | Functions | Lines |
+| 模块 | Statements | Branches | Functions | Lines |
 |---|---:|---:|---:|---:|
-| All files | 55.55% | 59.45% | 64.70% | 55.05% |
-| LLMClient | 12.00% | 0.00% | 25.00% | 12.00% |
-| ChatSession | 59.09% | 64.28% | 50.00% | 59.09% |
-| ToolRegistry | 100% | 100% | 100% | 100% |
-| getCurrentTimeTool | 100% | 100% | 100% | 100% |
+| All files | 77.01% | 78.16% | 77.77% | 76.60% |
+| agent.ts | 97.36% | 87.50% | 100% | 97.29% |
+| llm.ts | 12% | 0% | 25% | 12% |
+| session.ts | 40.90% | 100% | 50% | 40.90% |
+| registry.ts | 100% | 100% | 100% | 100% |
+| get-current-time.ts | 100% | 100% | 100% | 100% |
+| list-directory.ts | 100% | 73.33% | 100% | 100% |
+| read-file.ts | 92% | 86.36% | 100% | 92% |
+| safe-path.ts | 100% | 100% | 100% | 100% |
 
-### Testing Strategy
+整体报告包含测试辅助模块 `workspace.ts`。覆盖率不是正确性或安全性的证明。
+
+### 测试策略
 
 - 使用 Mock 和 Spy 隔离外部依赖。
 - 使用 Test Factory 减少重复测试数据。
 - 使用 Fake Timers 控制系统时间。
+- 使用真实临时文件系统测试路径、符号链接和大小边界。
+- 使用消息快照验证每轮模型请求的上下文；给 Mock 设置兜底行为避免意外网络请求。
 - 使用参数化测试验证边界条件。
 - 使用故障注入验证异常情况下的会话状态一致性。
 - 优先覆盖关键业务行为，而非单纯追求覆盖率数字。
 
 单元测试无需真实模型 API 请求。
 
-## Design Decisions
+## 设计决策
 
-### 1. Separation of Concerns
+### 1. 职责分离
 
 将模型调用、会话管理、工具注册和用户交互拆分为独立模块。
 
-LLMClient 不负责工具执行，ToolRegistry 不负责模型调用，ChatSession 负责当前阶段的执行协调。
+LLMClient 不负责工具执行，ToolRegistry 不负责模型调用，ChatSession 负责会话状态，AgentRuntime 负责执行协调。
 
-### 2. Provider Configuration
+### 2. 模型供应商配置
 
 通过依赖注入传递模型配置。
 
 当前直接复用 OpenAI SDK 协议类型，优先降低实现复杂度，暂不引入额外的供应商适配层。
 
-### 3. Extensible Tool Architecture
+### 3. 可扩展工具架构
 
 通过统一 Tool 接口及 Map 注册中心，实现工具描述与执行逻辑的统一管理。
 
 遵循开闭原则：新增工具时，无需修改核心分发逻辑。
 
-### 4. Trust Boundary
+### 4. 信任边界
 
 模型生成的工具参数属于不可信输入。
 
 TypeScript 类型与 JSON Schema 描述不能替代运行时校验。工具执行前需要验证参数结构、类型及业务语义。
 
-### 5. State Consistency
+### 5. 状态一致性
 
 采用临时上下文与成功后统一提交的策略。
 
@@ -417,7 +470,7 @@ Validate Response
 
 该策略仅保证内存中的会话状态一致性，不保证外部工具副作用的回滚。
 
-### 6. Streaming Abstraction
+### 6. 流式抽象
 
 使用 AsyncGenerator 作为流式数据传递接口：
 
@@ -437,103 +490,55 @@ CLI
 
 当前仅支持纯文本流式响应，尚未实现流式工具调用。
 
-### 7. Error Handling
+### 7. 异常处理
 
 采用分层异常处理策略：
 
 - LLMClient：响应校验与异常传播。
 - ToolRegistry：工具寻址与执行异常传播。
 - Tool：具体参数校验与业务执行。
+- AgentRuntime：工具异常反馈与迭代控制。
 - ChatSession：会话状态一致性。
 - CLI：异常反馈与交互生命周期管理。
 
-### 8. Testability
+### 8. 可测试性
 
 通过依赖注入与模块解耦，使核心逻辑可以独立测试。
 
 使用可控的模型响应、工具结果及异常模拟，验证 Agent 执行流程，而不依赖真实 LLM 输出的随机性。
 
-## Development Progress
+## 开发进度
 
-### Phase 1 — Agent Fundamentals
+| 阶段 | 状态 | 记录 |
+|---|---|---|
+| Day 1：LLM 对话引擎 | 完成 | [学习日记](docs/learning/day01.md) |
+| Day 2：Function Calling | 完成 | [学习日记](docs/learning/day02.md) |
+| Day 3：Agent Loop | 完成 | [学习日记](docs/learning/day03.md) |
+| Day 4：Tool Schema 与 Zod | 下一步 | [课程路线](docs/roadmap.md) |
 
-#### Day 1 — LLM Chat Engine
+真实 DeepSeek CLI 已验证目录探索（2 轮/1 次工具调用）、跨文件架构分析（4 轮/6 次工具调用）和拒绝读取项目根目录 `.env`（2 轮/1 次工具调用）。模型分析仍可能有误；真实自主纠错尚待验证。
 
-Status: Completed
+更多信息：[完整学习路线](docs/roadmap.md) · [当前交接状态](docs/progress.md)。
 
-- 实现 LLMClient 基础模型调用。
-- 实现 ChatSession 多轮对话管理。
-- 实现 CLI 交互与资源释放。
-- 实现基于 AsyncGenerator 的流式文本输出。
-- 实现会话状态一致性管理。
-- 学习 TypeScript 模块解析、Node.js 原生类型擦除及 tsx 执行机制。
+## 当前局限
 
-#### Day 2 — Function Calling
-
-Status: Completed
-
-- 理解 Function Calling 协议。
-- 实现真实模型工具调用实验。
-- 实现 Tool Schema 与 Tool Registry。
-- 实现统一 Tool 接口及基础参数校验。
-- 实现 get_current_time 工具。
-- 重构 LLMClient，支持结构化模型响应。
-- 实现 ChatSession.sendWithTools()。
-- 支持单批次多工具调用。
-- 建立 Vitest 自动化测试体系。
-- 完成 32 个单元测试并通过全部测试。
-- 引入 V8 测试覆盖率统计。
-
-#### Day 3 — Agent Loop
-
-Status: Pending
-
-- 抽取独立 Agent Runtime。
-- 实现多轮工具调用循环。
-- 实现任务结束条件。
-- 实现最大执行步数限制。
-- 处理工具执行错误与模型反馈。
-
-#### Upcoming
-
-- Day 4: Tool Schema & Runtime Validation
-- Day 5: Context Management & Token Budget
-- Day 6: Reliability & Error Recovery
-- Day 7: Integrated Agent Practice
-
-### Phase 2 — Agent Orchestration
-
-LangGraph、状态管理、条件路由、任务恢复与人工审批。
-
-### Phase 3 — Agent Capabilities
-
-MCP、Skills、RAG 与 Context Engineering。
-
-### Phase 4 — Production Engineering
-
-Evaluation、Tracing、可靠性、成本控制与部署。
-
-## Current Limitations
-
-- 当前仅支持单批次工具调用，尚未实现 Agent Loop。
+- Agent Loop 使用非流式模型请求，工具串行执行。
 - 尚未实现 Streaming Function Calling。
 - 工具参数校验尚未完全覆盖 JSON Schema 约束。
-- 尚未实现工具权限、超时及取消机制。
-- 工具异常暂时直接向上传播，尚未反馈给模型进行自主修正。
+- 已有基础文件访问控制，尚无生产级权限沙箱、工具超时及取消机制。
+- 工具错误反馈已实现，真实模型的可修复错误自主恢复仍需验证。
 - 会话历史存储于内存中，暂不支持持久化。
 - 当前会话管理以串行请求为前提，尚未实现并发控制。
 - 暂未实现上下文压缩与 Token 预算管理。
 - 无法回滚已执行工具产生的外部副作用。
 - LLMClient 与流式会话的测试覆盖仍需完善。
-- 真实模型的完整 CLI 集成场景仍需进一步验证。
+- 尚未实现模型输出自动验证；真实 CLI 已验证三个基本场景。
 
-## Project Goals
+## 项目目标
 
 本项目不仅关注 Agent 功能的实现，更关注其背后的工程设计。
 
-- Understand the fundamentals.
-- Build before abstracting.
-- Prefer simplicity over unnecessary complexity.
-- Separate model decisions from program execution.
-- Treat model-generated input as untrusted.
-- Make AI systems reliable, maintainable and observable.
+- 理解底层原理，先实现再抽象。
+- 保持简单，避免不必要的复杂度。
+- 分离模型决策与程序执行，将模型输入视为不可信。
+- 让 AI 系统可靠、可维护、可观测。
