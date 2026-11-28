@@ -1,8 +1,12 @@
-import { resolveSafePath } from "../utils/safe-path";
-import type { Tool } from "./types";
+import { stat, readFile } from 'node:fs/promises';
 import { relative, extname, basename } from 'node:path';
 
-import { stat, readFile } from 'node:fs/promises';
+import { z } from "zod";
+
+import { resolveSafePath } from "../utils/safe-path";
+
+import { defineTool } from "./define-tool";
+
 const MAX_FILE_SIZE = 64 * 1024;
 const ALLOWED_EXTENSIONS = new Set([
     '.ts',
@@ -19,41 +23,16 @@ const SENSITIVE_NAMES = new Set([
     'secrets.json',
     'service-account.json',
 ]);
-export const readFileTool: Tool = {
-    name: 'read_file',
-    schema: {
-        type: 'function',
-        function: {
-            name: 'read_file',
-            description: 'Path relative to the project root. Must be inside src/, e.g. src/core/agent.ts.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    path: {
-                        type: 'string',
-                        description: 'Relative path within the project',
-                    },
-                },
-                required: ['path'],
-                additionalProperties: false,
-            },
-        },
-    },
-    async execute(args: unknown): Promise<unknown> {
-        // / 解析参数
-        if (typeof args !== 'object' || args === null || !('path' in args)) {
-            throw new Error('Invalid arguments: expected an object with a "path" property');
-        }
 
+export const readFileTool = defineTool({
+    name: 'read_file',
+    description: 'Read the UTF-8 content of a file within the project src directory.',
+    parameters: z.strictObject({
+        path: z.string().regex(/\S/).describe('Relative path within the project')
+    }),
+    async execute(args) {
 
         const { path } = args;
-
-        if (typeof path !== 'string' || path.trim() === '') {
-            throw new Error('Invalid path argument');
-        }
-
-
-
         const safePath = await resolveSafePath(path);
         const fileName = basename(safePath).toLowerCase();
 
@@ -92,4 +71,4 @@ export const readFileTool: Tool = {
             throw new Error(`Failed to read file: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
-}
+});

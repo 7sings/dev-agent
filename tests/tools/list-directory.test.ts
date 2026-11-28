@@ -6,6 +6,8 @@ import {
     afterEach,
 } from 'vitest';
 
+import { z } from 'zod';
+
 import { listDirectoryTool } from '../../src/tools/list-directory.js';
 import { createWorkspace } from '../helpers/workspace.js';
 
@@ -62,10 +64,14 @@ describe('listDirectoryTool', () => {
         {},
         { path: 123 },
         { path: null },
+        { path: '' },
+        { path: '   ' },
+        { path: '\t\n' },
+        { path: 'src', extra: true },
     ])('should reject invalid arguments: %j', async (args) => {
         await expect(
             listDirectoryTool.execute(args)
-        ).rejects.toThrow();
+        ).rejects.toThrow(z.ZodError);
     });
 
     it('should reject directories outside src', async () => {

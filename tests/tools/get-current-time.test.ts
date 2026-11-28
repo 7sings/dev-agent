@@ -6,7 +6,7 @@ import {
     beforeEach,
     afterEach,
 } from 'vitest';
-
+import { z } from 'zod';
 import {
     getCurrentTimeTool,
 } from '../../src/tools/get-current-time.js';
@@ -67,7 +67,7 @@ describe('getCurrentTimeTool', () => {
     ])('should reject invalid arguments: %j', async (args) => {
         await expect(
             getCurrentTimeTool.execute(args)
-        ).rejects.toThrow('Invalid arguments');
+        ).rejects.toThrow(z.ZodError);
     });
 
     it.each([
@@ -80,16 +80,34 @@ describe('getCurrentTimeTool', () => {
     ])('should reject non-string timezone: %j', async (timezone) => {
         await expect(
             getCurrentTimeTool.execute({ timezone })
-        ).rejects.toThrow('Invalid timezone argument');
+        ).rejects.toThrow(z.ZodError);
     });
 
     it.each([
         'Invalid/Timezone',
         'Shenzhen',
-        '',
     ])('should reject invalid timezone: %s', async (timezone) => {
         await expect(
             getCurrentTimeTool.execute({ timezone })
         ).rejects.toThrow(RangeError);
+    });
+
+    it.each([
+        '',
+        '   ',
+        '\t\n',
+    ])('should reject blank timezone: %j', async (timezone) => {
+        await expect(
+            getCurrentTimeTool.execute({ timezone })
+        ).rejects.toThrow(z.ZodError);
+    });
+
+    it('should reject unexpected properties', async () => {
+        await expect(
+            getCurrentTimeTool.execute({
+                timezone: 'Asia/Shanghai',
+                extra: true,
+            })
+        ).rejects.toThrow(z.ZodError);
     });
 });

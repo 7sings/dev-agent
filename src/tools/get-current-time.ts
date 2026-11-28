@@ -1,44 +1,22 @@
-import type { Tool } from './types.js';
+import { z } from 'zod';
+import { defineTool } from './define-tool.js';
 
-export const getCurrentTimeTool: Tool = {
+export const getCurrentTimeTool = defineTool({
     name: 'get_current_time',
 
-    schema: {
-        type: 'function',
-        function: {
-            name: 'get_current_time',
-            description: 'Get the current time in a specific timezone',
-            parameters: {
-                type: 'object',
-                properties: {
-                    timezone: {
-                        type: 'string',
-                        description: 'The timezone for which to get the current time'
-                    }
-                },
-                required: ['timezone'],
-                additionalProperties: false
-            }
-        }
+    description: 'Get the current time in a specific timezone', // TODO
+
+    parameters: z.strictObject({
+        timezone: z.string().regex(/\S/).describe('The timezone for which to get the current time')
+    }), // TODO
+
+    async execute(args) {
+        // TODO
+        return getCurrentTime(args.timezone);
     },
+});
 
-    async execute(args: unknown): Promise<unknown> {
-        // TODO: 校验 args 是否为合法对象
-        if (typeof args !== 'object' || args === null || !('timezone' in args)) {
-            throw new Error('Invalid arguments: expected an object with a "timezone" property');
-        }
-        // TODO: 校验 timezone
-        if (typeof args.timezone !== 'string') {
-            throw new Error('Invalid timezone argument');
-        }
-
-        // TODO: 获取指定时区的时间
-        const result = getCurrentTime(args.timezone);
-        // TODO: 返回结果
-        return result;
-    },
-};
-
+// 原来的 getCurrentTime 函数保持不变
 function getCurrentTime(timezone: string) {
     return new Intl.DateTimeFormat('zh-CN', {
         timeZone: timezone,

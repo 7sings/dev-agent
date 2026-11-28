@@ -6,6 +6,8 @@ import {
     afterEach,
 } from 'vitest';
 
+import { z } from 'zod';
+
 import path from 'node:path';
 import { writeFile, symlink } from 'node:fs/promises';
 
@@ -75,10 +77,14 @@ describe('readFileTool', () => {
         {},
         { path: 123 },
         { path: null },
+        { path: '' },
+        { path: '   ' },
+        { path: '\t\n' },
+        { path: 'src', extra: true },
     ])('should reject invalid arguments: %j', async (args) => {
         await expect(
             readFileTool.execute(args)
-        ).rejects.toThrow();
+        ).rejects.toThrow(z.ZodError);
     });
 
     it('should reject a directory', async () => {
