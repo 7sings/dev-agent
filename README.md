@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 3 / 28**
+**当前进度：Day 4 / 28**
 
 ## 功能
 
@@ -18,7 +18,8 @@
 - [x] Function Calling
 - [x] Tool Schema 定义
 - [x] Tool Registry 工具注册中心
-- [x] 工具参数基础运行时校验
+- [x] Zod 运行时参数校验与 TypeScript 类型推导
+- [x] defineTool 工厂函数与 JSON Schema 自动生成
 - [x] 单批次多工具调用
 - [x] 多轮 Agent Loop 与最大迭代次数限制
 - [x] 独立 AgentRuntime 与执行统计
@@ -33,7 +34,6 @@
 ### 后续计划
 
 - [ ] Streaming Function Calling
-- [ ] Zod 参数校验
 - [ ] 工具执行超时与重试
 - [ ] Token Budget
 - [ ] Context Compaction
@@ -61,6 +61,7 @@
 | readline | CLI 交互 |
 | AsyncGenerator | 流式数据传递 |
 | JSON Schema | 工具参数描述 |
+| Zod 4 | 参数校验、类型推导与 JSON Schema 生成 |
 | Vitest | 自动化单元测试 |
 | V8 Coverage | 测试覆盖率统计 |
 
@@ -76,13 +77,15 @@ dev-agent/
 │   ├── tools/
 │   │   ├── types.ts
 │   │   ├── registry.ts
+│   │   ├── define-tool.ts
 │   │   ├── get-current-time.ts
 │   │   ├── list-directory.ts
 │   │   └── read-file.ts
 │   ├── utils/
 │   │   └── safe-path.ts
 │   ├── playground/
-│   │   └── function-calling.ts
+│   │   ├── function-calling.ts
+│   │   └── zod.ts
 │   ├── types.ts
 │   └── index.ts
 ├── tests/
@@ -90,6 +93,7 @@ dev-agent/
 │   │   ├── session.test.ts
 │   │   └── agent.test.ts
 │   ├── tools/
+│   │   ├── defineTool.test.ts
 │   │   ├── registry.test.ts
 │   │   ├── get-current-time.test.ts
 │   │   ├── list-directory.test.ts
@@ -104,7 +108,8 @@ dev-agent/
 │   └── learning/
 │       ├── day01.md
 │       ├── day02.md
-│       └── day03.md
+│       ├── day03.md
+│       └── day04.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -131,6 +136,7 @@ flowchart TD
     Agent --> Registry
     LLM --> Provider
     Registry --> Tools
+    Tools --> Validator["Zod 参数校验（defineTool 包装）"]
     Tools --> SafePath["SafePath（文件工具）"]
 ```
 
@@ -183,6 +189,10 @@ flowchart TD
 | execute() | 动态执行指定工具 |
 
 新增工具无需修改核心分发逻辑。
+
+### defineTool
+
+接收名称、描述、Zod 对象 Schema 和业务函数，创建符合原有 `Tool` 接口的对象。创建时使用 `z.toJSONSchema(parameters, { io: 'input' })` 生成模型参数协议；调用时通过 `parameters.parse(args)` 校验并将解析结果传给业务函数。`z.output<TSchema>` 为业务函数提供静态类型；异步包装使校验错误以 Promise rejection 传播。
 
 ## Agent Loop 与 Function Calling
 
@@ -297,51 +307,22 @@ npx tsc --noEmit
 
 ## 扩展工具
 
-每个工具由三个部分组成：
-
-- name：工具唯一标识。
-- schema：提供给模型的工具描述。
-- execute：实际执行逻辑与参数校验。
-
-例如：
+推荐通过 `defineTool` 定义工具，名称、描述、参数规则与业务逻辑各自明确，无需手写 JSON Schema 或重复校验。
 
 ```typescript
-import type { Tool } from './types.js';
+import { z } from 'zod';
+import { defineTool } from './define-tool.js';
 
-export const echoTool: Tool = {
+export const echoTool = defineTool({
     name: 'echo',
-
-    schema: {
-        type: 'function',
-        function: {
-            name: 'echo',
-            description: 'Return the provided text',
-            parameters: {
-                type: 'object',
-                properties: {
-                    text: {
-                        type: 'string',
-                    },
-                },
-                required: ['text'],
-                additionalProperties: false,
-            },
-        },
-    },
-
-    async execute(args: unknown): Promise<unknown> {
-        if (
-            typeof args !== 'object' ||
-            args === null ||
-            !('text' in args) ||
-            typeof args.text !== 'string'
-        ) {
-            throw new Error('Invalid arguments');
-        }
-
+    description: 'Return the provided text',
+    parameters: z.strictObject({
+        text: z.string().min(1).describe('Text to return'),
+    }),
+    async execute(args) {
         return args.text;
     },
-};
+});
 ```
 
 注册工具：
@@ -376,31 +357,21 @@ npm run test:coverage
 
 ### 测试结果
 
-Day 3 测试快照（2026-11-27）：7 个测试文件、109 个测试全部通过，耗时 208ms。
-
-| 模块 | 测试数 |
-|---|---:|
-| ChatSession | 4 |
-| AgentRuntime | 24 |
-| ToolRegistry | 9 |
-| getCurrentTimeTool | 19 |
-| listDirectoryTool | 12 |
-| readFileTool | 23 |
-| SafePath | 18 |
-| 合计 | 109 |
+Day 4 测试快照（2026-11-28）：8 个测试文件、143 个测试全部通过，耗时 260ms；`npm run typecheck` 通过。新增工厂函数测试及严格参数校验回归测试。
 
 ### 覆盖率报告
 
 | 模块 | Statements | Branches | Functions | Lines |
 |---|---:|---:|---:|---:|
-| All files | 77.01% | 78.16% | 77.77% | 76.60% |
+| All files | 76.04% | 70.31% | 79.31% | 75.60% |
 | agent.ts | 97.36% | 87.50% | 100% | 97.29% |
 | llm.ts | 12% | 0% | 25% | 12% |
 | session.ts | 40.90% | 100% | 50% | 40.90% |
 | registry.ts | 100% | 100% | 100% | 100% |
 | get-current-time.ts | 100% | 100% | 100% | 100% |
-| list-directory.ts | 100% | 73.33% | 100% | 100% |
-| read-file.ts | 92% | 86.36% | 100% | 92% |
+| define-tool.ts | 100% | 100% | 100% | 100% |
+| list-directory.ts | 100% | 50% | 100% | 100% |
+| read-file.ts | 90.47% | 76.92% | 100% | 90.47% |
 | safe-path.ts | 100% | 100% | 100% | 100% |
 
 整体报告包含测试辅助模块 `workspace.ts`。覆盖率不是正确性或安全性的证明。
@@ -440,7 +411,7 @@ LLMClient 不负责工具执行，ToolRegistry 不负责模型调用，ChatSessi
 
 ### 4. 信任边界
 
-模型生成的工具参数属于不可信输入。
+模型生成的工具参数属于不可信输入。三个内置工具使用严格 Zod 对象 Schema，拒绝额外属性及空白字符串；权限与业务约束仍由程序执行。
 
 TypeScript 类型与 JSON Schema 描述不能替代运行时校验。工具执行前需要验证参数结构、类型及业务语义。
 
@@ -514,9 +485,10 @@ CLI
 | Day 1：LLM 对话引擎 | 完成 | [学习日记](docs/learning/day01.md) |
 | Day 2：Function Calling | 完成 | [学习日记](docs/learning/day02.md) |
 | Day 3：Agent Loop | 完成 | [学习日记](docs/learning/day03.md) |
-| Day 4：Tool Schema 与 Zod | 下一步 | [课程路线](docs/roadmap.md) |
+| Day 4：Tool Schema 与 Zod | 完成 | [学习日记](docs/learning/day04.md) |
+| Day 5：Context Management | 下一步 | [课程路线](docs/roadmap.md) |
 
-真实 DeepSeek CLI 已验证目录探索（2 轮/1 次工具调用）、跨文件架构分析（4 轮/6 次工具调用）和拒绝读取项目根目录 `.env`（2 轮/1 次工具调用）。模型分析仍可能有误；真实自主纠错尚待验证。
+Day 4 真实 DeepSeek CLI 已验证时间查询（2 轮/1 次工具调用）、跨文件架构分析（3 轮/4 次工具调用）和拒绝读取项目根目录 `.env`（2 轮/1 次工具调用）。自动生成的 Schema 在这些场景中兼容当前模型；真实自主纠错尚待验证。
 
 更多信息：[完整学习路线](docs/roadmap.md) · [当前交接状态](docs/progress.md)。
 
@@ -524,7 +496,7 @@ CLI
 
 - Agent Loop 使用非流式模型请求，工具串行执行。
 - 尚未实现 Streaming Function Calling。
-- 工具参数校验尚未完全覆盖 JSON Schema 约束。
+- 自定义 Zod refine 约束不一定能导出至 JSON Schema；当前工厂采用同步解析，尚不支持异步校验。模型对工具权限的理解仍可能有误。
 - 已有基础文件访问控制，尚无生产级权限沙箱、工具超时及取消机制。
 - 工具错误反馈已实现，真实模型的可修复错误自主恢复仍需验证。
 - 会话历史存储于内存中，暂不支持持久化。
