@@ -2,6 +2,7 @@ import type { LLMClient } from './llm.js';
 import type { ToolRegistry } from '../tools/registry.js';
 import type { Message } from '../types.js';
 import type { ChatCompletionMessageToolCall } from 'openai/resources';
+import type { ContextManager, ContextResult } from './context-manager.js';
 
 export interface AgentOptions {
     maxIterations?: number;
@@ -28,6 +29,8 @@ export class AgentRuntime {
     constructor(
         private readonly llm: LLMClient,
         private readonly registry: ToolRegistry,
+        private readonly contextManager?: ContextManager,
+
     ) { }
 
     private async executeToolCall(
@@ -98,13 +101,27 @@ export class AgentRuntime {
 
         for (let i = 0; i < maxIterations; i++) {
             console.log(`[Agent] Iteration ${i + 1}`);
-            // TODO 5: 请求 LLM
-            // 每一次请求都传入 tools
+            // 如果存在 contextManager，
+            // 调用 prepare(tempMessages, tools)
+            const contextResult = this.contextManager?.prepare(tempMessages, tools);
+
+            // 输出上下文估算统计
+            // estimatedInputTokens、removedTurns
+            if (contextResult) {
+                console.log(`[Context] Estimated input: ${contextResult.estimatedInputTokens}, removed turns: ${contextResult.removedTurns}`)
+
+            }
+
+
+            // TODO 2:
+            // 获取实际需要发送给 LLM 的消息
+            // 如果没有 contextManager，则使用 tempMessages
             const assistantMessage = await this.llm.complete({
-                messages: tempMessages,
+                messages: contextResult?.messages ?? tempMessages,
                 tools,
                 toolChoice: 'auto'
             });
+
             // TODO 6: 保存完整 assistant message
             tempMessages.push(assistantMessage);
 

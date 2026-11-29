@@ -1,5 +1,6 @@
 import type { Message } from '../types.js';
 import type { AgentRuntime } from './agent.js';
+import type { ContextManager } from './context-manager.js';
 import type { LLMClient } from './llm.js';
 
 export class ChatSession {
@@ -7,7 +8,9 @@ export class ChatSession {
     constructor(
         private readonly llm: LLMClient,
         systemPrompt: string,
-        private readonly agent: AgentRuntime
+        private readonly agent: AgentRuntime,
+        private readonly contextManager?: ContextManager,
+
     ) {
         // TODO: 初始化 system message
         this.messages.push({ role: 'system', content: systemPrompt });
@@ -33,8 +36,8 @@ export class ChatSession {
         // TODO: 构造临时请求上下文
         const tempMessages = [...this.messages, userMessage];
 
-        // TODO: 调用 LLM
-        const response = await this.llm.chat(tempMessages);
+        const requestMessages = this.prepareMessages(tempMessages);
+        const response = await this.llm.chat(requestMessages);
         // TODO: 成功后提交会话状态
         this.messages = [...tempMessages, { role: 'assistant', content: response }];
 
@@ -49,10 +52,11 @@ export class ChatSession {
         const message: Message = { role: 'user', content };
         // TODO: 构造临时上下文
         const tempMessages = [...this.messages, message];
+        const requestMessages = this.prepareMessages(tempMessages);
 
         let streamContent = '';
         // TODO: 调用 llm.streamChat()
-        for await (const chunk of this.llm.streamChat(tempMessages)) {
+        for await (const chunk of this.llm.streamChat(requestMessages)) {
             // TODO: 累积完整 assistant 回复
             streamContent += chunk;
 
@@ -63,6 +67,22 @@ export class ChatSession {
 
         // TODO: 流式响应结束后，提交会话历史
         this.messages = [...tempMessages, { role: 'assistant', content: streamContent }];
+    }
+
+    private prepareMessages(
+        messages: Message[]
+    ): Message[] {
+        // TODO 1:
+        // 如果存在 contextManager，调用 prepare()
+        const contextResult = this.contextManager?.prepare(messages);
+        // TODO 2:
+        // 输出上下文预算统计
+        if (contextResult) {
+            console.log(`[Context] Estimated input: ${contextResult.estimatedInputTokens}, removed turns: ${contextResult.removedTurns}`)
+
+        }
+        // 3. 返回本次请求使用的 messages
+        return contextResult?.messages ?? messages;
     }
 
     getHistory(): Message[] {
