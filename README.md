@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 4 / 28**
+**当前进度：Day 5 / 28**
 
 ## 功能
 
@@ -12,7 +12,9 @@
 
 - [x] LLM API 封装
 - [x] OpenAI 兼容模型接入
-- [x] 多轮对话与上下文管理
+- [x] 多轮对话与会话历史管理
+- [x] 启发式 Token 估算、输入预算与完整轮次滑动窗口
+- [x] 每轮 Agent 请求动态裁剪；完整历史与模型输入分离
 - [x] CLI 终端交互
 - [x] 基于 AsyncGenerator 的流式文本输出
 - [x] Function Calling
@@ -35,7 +37,7 @@
 
 - [ ] Streaming Function Calling
 - [ ] 工具执行超时与重试
-- [ ] Token Budget
+- [ ] 真实 Tokenizer / Usage 校准与输出长度限制
 - [ ] Context Compaction
 - [ ] 会话持久化
 - [ ] LangGraph 工作流编排
@@ -73,7 +75,9 @@ dev-agent/
 │   ├── core/
 │   │   ├── llm.ts
 │   │   ├── session.ts
-│   │   └── agent.ts
+│   │   ├── agent.ts
+│   │   ├── context-manager.ts
+│   │   └── token-estimator.ts
 │   ├── tools/
 │   │   ├── types.ts
 │   │   ├── registry.ts
@@ -91,7 +95,10 @@ dev-agent/
 ├── tests/
 │   ├── core/
 │   │   ├── session.test.ts
-│   │   └── agent.test.ts
+│   │   ├── agent.test.ts
+│   │   ├── token-estimator.test.ts
+│   │   ├── context-manager.test.ts
+│   │   └── context-integration.test.ts
 │   ├── tools/
 │   │   ├── defineTool.test.ts
 │   │   ├── registry.test.ts
@@ -109,7 +116,8 @@ dev-agent/
 │       ├── day01.md
 │       ├── day02.md
 │       ├── day03.md
-│       └── day04.md
+│       ├── day04.md
+│       └── day05.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -134,6 +142,9 @@ flowchart TD
     Session --> Agent["AgentRuntime"]
     Agent --> LLM
     Agent --> Registry
+    Session --> Context["ContextManager"]
+    Agent --> Context
+    Context --> Estimator["TokenEstimator"]
     LLM --> Provider
     Registry --> Tools
     Tools --> Validator["Zod 参数校验（defineTool 包装）"]
@@ -177,6 +188,14 @@ flowchart TD
 
 `maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，最后一轮仍可执行工具；若无最终文本则超限退出。
 
+### ContextManager 与 TokenEstimator
+
+`HeuristicTokenEstimator` 遍历 Unicode 码点：ASCII 权重 0.25，其他码点权重 1，向上取整；完整消息 JSON 序列化后另加 4 Tokens，工具数组整体序列化，空数组成本为 0。估算器通过接口注入。
+
+`ContextManager.prepare(messages, tools?)` 先计算 `inputBudget = contextWindow - reservedOutputTokens - safetyMargin`，再扣除工具定义成本得到 `messageBudget`。保留开头的 system 消息和最后一个 user turn（含完整工具调用链），逆序选择可容纳的连续历史轮次；保护部分超限直接抛异常。返回裁剪消息、输入及消息/工具估算成本、移除轮次数。支持空历史和仅 system；分组不承担完整工具协议校验。
+
+CLI 创建一个共享实例（32768 / 4096 / 2048），分别注入 AgentRuntime 与 ChatSession。该配置是本地教学预算，不是模型官方容量；输出预留尚未通过 API 强制限制。`send()`、`streamSend()` 各自准备请求消息，`sendWithTools()` 委托 AgentRuntime 每轮准备，不重复裁剪；完整历史只在任务成功后提交。
+
 ### ToolRegistry
 
 负责工具注册、查询、Schema 收集与工具执行。
@@ -208,7 +227,8 @@ sequenceDiagram
     U->>S: 用户输入
     S->>A: 临时上下文
     loop 最大迭代次数内
-        A->>L: Messages + Tool Schemas
+        A->>A: prepare(完整工作历史, tools)
+        A->>L: 裁剪后的 Messages + Tool Schemas
         L-->>A: Assistant Message
         alt 有 tool_calls
             loop 每个工具调用
@@ -357,16 +377,18 @@ npm run test:coverage
 
 ### 测试结果
 
-Day 4 测试快照（2026-11-28）：8 个测试文件、143 个测试全部通过，耗时 260ms；`npm run typecheck` 通过。新增工厂函数测试及严格参数校验回归测试。
+Day 5 本地测试快照（2026-11-29）：11 个测试文件、226 个测试全部通过，耗时 318ms；`npm run typecheck` 通过（仅 src）。新增 83 个 Token 估算、上下文管理及集成测试；代码及测试版本 0859c4a。
 
 ### 覆盖率报告
 
 | 模块 | Statements | Branches | Functions | Lines |
 |---|---:|---:|---:|---:|
-| All files | 76.04% | 70.31% | 79.31% | 75.60% |
-| agent.ts | 97.36% | 87.50% | 100% | 97.29% |
+| All files | 89.06% | 83.47% | 89.74% | 88.88% |
+| agent.ts | 97.61% | 90% | 100% | 97.56% |
+| context-manager.ts | 100% | 100% | 100% | 100% |
+| token-estimator.ts | 100% | 100% | 100% | 100% |
 | llm.ts | 12% | 0% | 25% | 12% |
-| session.ts | 40.90% | 100% | 50% | 40.90% |
+| session.ts | 96.55% | 100% | 85.71% | 96.55% |
 | registry.ts | 100% | 100% | 100% | 100% |
 | get-current-time.ts | 100% | 100% | 100% | 100% |
 | define-tool.ts | 100% | 100% | 100% | 100% |
@@ -385,6 +407,7 @@ Day 4 测试快照（2026-11-28）：8 个测试文件、143 个测试全部通�
 - 使用消息快照验证每轮模型请求的上下文；给 Mock 设置兜底行为避免意外网络请求。
 - 使用参数化测试验证边界条件。
 - 使用故障注入验证异常情况下的会话状态一致性。
+- 注入固定成本估算器，验证连续窗口、每轮裁剪、预算超限阻止请求、流式提前退出及完整历史保留。
 - 优先覆盖关键业务行为，而非单纯追求覆盖率数字。
 
 单元测试无需真实模型 API 请求。
@@ -486,9 +509,10 @@ CLI
 | Day 2：Function Calling | 完成 | [学习日记](docs/learning/day02.md) |
 | Day 3：Agent Loop | 完成 | [学习日记](docs/learning/day03.md) |
 | Day 4：Tool Schema 与 Zod | 完成 | [学习日记](docs/learning/day04.md) |
-| Day 5：Context Management | 下一步 | [课程路线](docs/roadmap.md) |
+| Day 5：Context Management | 完成 | [学习日记](docs/learning/day05.md) |
+| Day 6：Reliability | 下一步 | [课程路线](docs/roadmap.md) |
 
-Day 4 真实 DeepSeek CLI 已验证时间查询（2 轮/1 次工具调用）、跨文件架构分析（3 轮/4 次工具调用）和拒绝读取项目根目录 `.env`（2 轮/1 次工具调用）。自动生成的 Schema 在这些场景中兼容当前模型；真实自主纠错尚待验证。
+Day 5 真实 DeepSeek CLI 验证自我介绍（1 轮/0 工具）、时间查询（2 轮/1 工具）、五个核心源码分析（3 轮/6 工具）。六次请求的估算输入为 353、774、908、989、1200、7067 Tokens，均未触发历史裁剪；实际裁剪和超限行为已由 Mock 集成测试验证。Day 4 已验证根目录 `.env` 访问拒绝；真实自主纠错尚待验证。
 
 更多信息：[完整学习路线](docs/roadmap.md) · [当前交接状态](docs/progress.md)。
 
@@ -501,10 +525,11 @@ Day 4 真实 DeepSeek CLI 已验证时间查询（2 轮/1 次工具调用）、�
 - 工具错误反馈已实现，真实模型的可修复错误自主恢复仍需验证。
 - 会话历史存储于内存中，暂不支持持久化。
 - 当前会话管理以串行请求为前提，尚未实现并发控制。
-- 暂未实现上下文压缩与 Token 预算管理。
+- 已有启发式输入预算与滑动窗口；估算不是模型真实 Token 上界，未限制 API 输出长度，尚无上下文压缩或当前长任务降级策略。
+- 完整内存历史仍持续增长；消息分组不验证每个 tool_call_id 的协议完整性。
 - 无法回滚已执行工具产生的外部副作用。
-- LLMClient 与流式会话的测试覆盖仍需完善。
-- 尚未实现模型输出自动验证；真实 CLI 已验证三个基本场景。
+- LLMClient 测试覆盖仍偏低；源码类型检查不包含 tests，覆盖率统计包含 helper。
+- 尚未实现模型输出自动验证；真实 CLI 尚未触发历史裁剪，普通及流式链路由 Mock 测试验证。
 
 ## 项目目标
 
