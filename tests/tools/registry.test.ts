@@ -92,7 +92,7 @@ describe('ToolRegistry', () => {
 
         expect(result).toBe('mock result');
         expect(toolB.execute).toHaveBeenCalledOnce();
-        expect(toolB.execute).toHaveBeenCalledWith(args);
+        expect(toolB.execute).toHaveBeenCalledWith(args, undefined);
         expect(toolA.execute).not.toHaveBeenCalled();
     });
 

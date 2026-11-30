@@ -123,7 +123,8 @@ describe('AgentRuntime', () => {
 
             expect(execute).toHaveBeenCalledWith(
                 'get_current_time',
-                { timezone: 'Asia/Shanghai' }
+                { timezone: 'Asia/Shanghai' },
+                expect.any(AbortSignal)
             );
 
             expect(result.messages).toEqual([
@@ -174,13 +175,15 @@ describe('AgentRuntime', () => {
             expect(execute).toHaveBeenNthCalledWith(
                 1,
                 'get_current_time',
-                { timezone: 'Asia/Shanghai' }
+                { timezone: 'Asia/Shanghai' },
+                expect.any(AbortSignal)
             );
 
             expect(execute).toHaveBeenNthCalledWith(
                 2,
                 'get_current_time',
-                { timezone: 'Asia/Tokyo' }
+                { timezone: 'Asia/Tokyo' },
+                expect.any(AbortSignal)
             );
 
             expect(result.messages.map(msg => msg.role))
@@ -684,13 +687,15 @@ describe('AgentRuntime', () => {
             expect(execute).toHaveBeenNthCalledWith(
                 1,
                 'get_current_time',
-                { timezone: 'Shenzhen' }
+                { timezone: 'Shenzhen' },
+                expect.any(AbortSignal)
             );
 
             expect(execute).toHaveBeenNthCalledWith(
                 2,
                 'get_current_time',
-                { timezone: 'Asia/Shanghai' }
+                { timezone: 'Asia/Shanghai' },
+                expect.any(AbortSignal)
             );
 
             // 验证第二轮模型请求确实收到了错误信息

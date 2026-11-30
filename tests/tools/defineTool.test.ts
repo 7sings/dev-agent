@@ -88,7 +88,7 @@ describe('defineTool', () => {
         await expect(tool.execute(args)).resolves.toBe(expected);
 
         expect(execute).toHaveBeenCalledOnce();
-        expect(execute).toHaveBeenCalledWith(args);
+        expect(execute).toHaveBeenCalledWith(args, undefined);
     });
 
     it.each([
@@ -145,7 +145,7 @@ describe('defineTool', () => {
 
         expect(execute).toHaveBeenCalledWith({
             count: 1,
-        });
+        }, undefined);
 
         expect(
             tool.schema.function.parameters?.required ?? []
