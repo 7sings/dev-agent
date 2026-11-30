@@ -11,8 +11,8 @@
 | 3 | Agent Loop | Runtime、迭代预算、错误反馈、只读文件工具 | 完成 |
 | 4 | Tool Schema & Zod | 运行时参数校验、类型推导、工具定义复用 | 完成 |
 | 5 | Context Management | Token 预算、滑动窗口及上下文管理 | 完成 |
-| 6 | Reliability | 超时、取消、重试及可靠性边界 | 下一步 |
-| 7 | Integrated Practice | 整合第一周能力，验证完整任务 | 待开始 |
+| 6 | Reliability | 超时、取消、重试及可靠性边界 | 完成 |
+| 7 | Integrated Practice | 整合第一周能力，验证完整任务 | 下一步 |
 
 ## 第二周：Agent Orchestration（Day 8–14）
 

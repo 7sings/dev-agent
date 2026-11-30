@@ -1,12 +1,15 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-11-29。Day 1–5 已完成开发与验收；下一阶段 Day 6。Day 5 核心源码提交 e67c9fc，专项测试提交 0859c4a，远程源码及测试差异已核对；验证数据来自学习者本地报告。
+更新日期：2026-11-30。Day 1–6 已完成开发与主要验收；下一阶段 Day 7。Day 6 核心源码提交 ded2072，测试提交 f17c546。验证数据来自学习者本地报告。
 
 ## 最新架构与接口
 
-- `LLMClient`：`complete({messages, tools?, toolChoice?})` 返回完整 assistant message；`chat()`、`streamChat()` 用于纯文本。OpenAI SDK 接入 DeepSeek；尚无输出长度控制。
-- `ChatSession(llm, systemPrompt, agent, contextManager?)`：内存完整历史；send/streamSend 通过私有 prepareMessages 准备模型输入，sendWithTools 委托 AgentRuntime；成功后提交完整历史。流式提前退出或异常不提交。
+- `LLMClient`：`complete({messages, tools?, toolChoice?, signal?, maxRetries?})` 返回完整 assistant message；`chat()`、`streamChat()` 用于纯文本。OpenAI SDK 接入 DeepSeek；尚无输出长度控制。
+- `ChatSession(llm, systemPrompt, agent, contextManager?)`：内存完整历史；send/streamSend 通过私有 prepareMessages 准备模型输入，sendWithTools(content, options?) 委托 AgentRuntime，透传 AgentOptions；成功且未取消后提交完整历史。流式提前退出或异常不提交。
 - `AgentRuntime(llm, registry, contextManager?)`：run 返回 content、完整 messages、iterations、toolCalls；maxIterations 默认 10，安全正整数。每次 complete 前 prepare(tempMessages, tools)，仅裁剪请求视图，不覆盖工作历史；异常直接传播。最后一轮仍可执行工具。
+- `AgentOptions`：maxIterations 默认 10、llmTimeoutMs 60000、llmMaxRetries 2、toolTimeoutMs 10000、可选外部 signal；入口校验，循环及异步边界检查取消。模型请求 retry(withTimeout)，每次独立内部 Signal，SDK maxRetries=0，初始退避 500ms、上限 5000ms；TimeoutError、APIConnectionError、408/429/5xx 可重试，其他错误直接传播。每轮上下文只准备一次，重试不计为新迭代、不重放工具。
+- `src/utils/reliability.ts`：abortableSleep 支持取消及资源清理；withTimeout 校验正安全整数且 <=2147483647，内部 Controller 传播外部取消，Promise.race 结束等待，finally 清理。retry 的 maxRetries 为非负安全整数（不含首次），退避有上限，检查取消优先于结果及策略；abortableSleep 本身未校验 ms。
+- 工具仅 withTimeout，不自动重试；局部超时生成失败 tool message，外部取消直接抛原始 reason。Registry、defineTool、业务工具接收可选 Signal；readFile 原生支持，resolveSafePath/stat/readdir 在异步边界检查。CLI 任务 Controller 每次创建，finally 清除；shutdownController 控制 question 和退出，SIGINT 执行时取消任务、空闲时退出。
 - `TokenEstimator` 接口：estimateText、estimateMessage、estimateMessages、estimateTools。HeuristicTokenEstimator：ASCII 0.25、其余 Unicode 码点 1，向上取整；消息完整 JSON + 4 开销，工具数组整体 JSON，空数组 0。成本可加。
 - `groupMessages()`：开头连续 system；每个 user 开新 turn，assistant/tool 归入当前轮；拒绝孤立 assistant/tool、中间 system 与不支持角色。仅分组，不完整验证工具调用协议。
 - `ContextManager(estimator, options)`：contextWindow 安全正整数；reservedOutputTokens 与 safetyMargin 安全非负整数，margin 默认 0，固定输入预算必须为正。calculateBudget(tools) 扣除输出预留、安全余量及工具成本；messageBudget 必须为正。
@@ -18,21 +21,21 @@
 
 ## 最新验证
 
-2026-11-29：11 个测试文件、226/226 通过（新增 83），318ms；npm run typecheck 通过（src 范围）。覆盖率 Statements 89.06%、Branches 83.47%、Functions 89.74%、Lines 88.88%，含测试 helper。context-manager、token-estimator 四项均 100%；agent 97.61/90/100/97.56；session 96.55/100/85.71/96.55；llm 12/0/25/12。Playground：Token 文本 9/9、ContextManager 47/47。
+2026-11-30：13 个测试文件、284/284 通过（新增 58），323ms；npx tsc --noEmit 通过（src 范围）。Playground 34/34（sleep 8、timeout 13、retry 13），退避实测 20/41/51/51ms；正式 Fake Timers 验证精确退避。旧测试 9 个失败均为 Signal 实参变化，适配后全过。覆盖率 Statements 91.64%、Branches 86.62%、Functions 93.33%、Lines 91.47%，含 helper；reliability 100/95.45/100/100，agent 97.14/92.3/100/97.01，session 96.77/100/85.71/96.77，llm 12/0/25/12；context-manager、token-estimator 四项 100%。
 
-真实 DeepSeek CLI：自我介绍 1 轮/0 工具，时间 2 轮/1 工具，分析 src/core 3 轮/6 工具（目录 + 5 文件）。估算输入 353、774、908、989、1200、7067；removedTurns 均 0。真实裁剪未触发，Mock 集成已验证每轮裁剪、完整历史、超限阻止请求及流式状态一致性。Day 4 已验证根目录 .env 拒绝，真实自主纠错尚未单独验证。
+真实 DeepSeek CLI：时间查询 2 轮/1 工具（348、533）；分析 src/core 第 3 轮请求阶段取消（此前目录 + 5 文件，611、819、7804）；/history 仅保留首次成功对话；取消后时间查询 2 轮/1 工具（592、726）；空闲退出正常。removedTurns 均 0，真实裁剪未触发。Mock 验证重试、超时、退避取消、工具中取消及不重放已执行工具。未单独实测 Ctrl+D、真实超时及真实重试；客户端取消不代表远端停止推理/计费。
 
 ## 未确认事项与技术债
 
-- 本地未提交状态不可见；收尾后需 git pull --ff-only 与 git status --short 确认。
+- 本地未提交状态不可见；收尾后需 git pull 与 git status --short 确认。
 - Token 估算存在误差；32K 是本地预算非模型规格，输出预留尚未绑定 API 参数；当前任务超限直接失败，无压缩或工具结果摘要。
 - 完整历史持续增长；无持久化、并发会话控制或完整 tool_call_id 协议验证。
-- LLMClient 覆盖低；agent 第 41 行、session 第 95 行未覆盖（报告行号）；typecheck 不含 tests，覆盖率含 helper。
-- 无显式请求/工具超时、取消、重试策略；无流式工具调用。失败不提交历史不等于外部工具副作用回滚。
+- LLMClient 覆盖低；agent 第 64、98 行、session 第 96 行、reliability 第 144 行分支未完全覆盖（报告行号）；typecheck 不含 tests，覆盖率含 helper。agent.ts 有未使用的 SDK 内部 positiveInteger 导入。
+- 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
-## 下一任务：Day 6
+## 下一任务：Day 7
 
-Reliability：先阅读 AGENTS.md、本交接、roadmap、最新 llm/agent/session/registry 及相关测试；区分模型请求与工具执行的超时、AbortSignal 取消、可重试错误与副作用风险，明确 SDK 默认行为后再确定最小实现。重点保持上下文预算及成功后提交语义，并用 Mock 验证可靠性边界。具体 Task 按教学节奏逐步确定，不提前实现。
+Integrated Practice：先阅读 AGENTS.md、本交接、roadmap 和最新源码及测试。围绕第一周完整 Agent 能力设计可验证的端到端任务，整合上下文预算、工具安全、失败反馈及取消；优先复用已有模块，不提前引入 LangGraph。具体 Task 按教学节奏确定。Day 6 已结束，不追加当日任务。
 
-教学约定见 ../AGENTS.md；Day 5 历史见 learning/day05.md。
+教学约定见 ../AGENTS.md；Day 6 历史见 learning/day06.md。

@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 5 / 28**
+**当前进度：Day 6 / 28**
 
 ## 功能
 
@@ -30,13 +30,16 @@
 - [x] 结构化模型响应
 - [x] 会话状态一致性管理
 - [x] 分层异常处理
+- [x] Agent 单次模型/工具超时、协作式取消与资源清理
+- [x] 模型请求有限重试、指数退避及 SDK 重试隔离
+- [x] CLI Ctrl+C 取消当前任务、取消后继续交互
 - [x] Vitest 自动化单元测试
 - [x] V8 测试覆盖率统计
 
 ### 后续计划
 
 - [ ] Streaming Function Calling
-- [ ] 工具执行超时与重试
+- [ ] Agent 整体 Deadline、重试 Jitter / Retry-After 与幂等性保障
 - [ ] 真实 Tokenizer / Usage 校准与输出长度限制
 - [ ] Context Compaction
 - [ ] 会话持久化
@@ -86,10 +89,12 @@ dev-agent/
 │   │   ├── list-directory.ts
 │   │   └── read-file.ts
 │   ├── utils/
+│   │   ├── reliability.ts
 │   │   └── safe-path.ts
 │   ├── playground/
 │   │   ├── function-calling.ts
-│   │   └── zod.ts
+│   │   ├── zod.ts
+│   │   └── reliability.ts
 │   ├── types.ts
 │   └── index.ts
 ├── tests/
@@ -98,7 +103,8 @@ dev-agent/
 │   │   ├── agent.test.ts
 │   │   ├── token-estimator.test.ts
 │   │   ├── context-manager.test.ts
-│   │   └── context-integration.test.ts
+│   │   ├── context-integration.test.ts
+│   │   └── reliability-integration.test.ts
 │   ├── tools/
 │   │   ├── defineTool.test.ts
 │   │   ├── registry.test.ts
@@ -106,6 +112,7 @@ dev-agent/
 │   │   ├── list-directory.test.ts
 │   │   └── read-file.test.ts
 │   ├── utils/
+│   │   ├── reliability.test.ts
 │   │   └── safe-path.test.ts
 │   └── helpers/
 │       └── workspace.ts
@@ -117,7 +124,8 @@ dev-agent/
 │       ├── day02.md
 │       ├── day03.md
 │       ├── day04.md
-│       └── day05.md
+│       ├── day05.md
+│       └── day06.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -140,8 +148,10 @@ flowchart TD
     CLI --> Session
     Session --> LLM
     Session --> Agent["AgentRuntime"]
-    Agent --> LLM
-    Agent --> Registry
+    Agent --> Retry["retry + withTimeout"]
+    Retry --> LLM
+    Agent --> Timeout["withTimeout"]
+    Timeout --> Registry
     Session --> Context["ContextManager"]
     Agent --> Context
     Context --> Estimator["TokenEstimator"]
@@ -157,7 +167,7 @@ flowchart TD
 
 | 方法 | 说明 |
 |---|---|
-| complete() | 返回完整的结构化 assistant message |
+| complete() | 返回完整的结构化 assistant message；可透传 signal、maxRetries 至 SDK |
 | chat() | 返回纯文本响应 |
 | streamChat() | 基于 AsyncGenerator 返回流式文本 |
 
@@ -171,11 +181,11 @@ flowchart TD
 |---|---|
 | send() | 普通文本对话 |
 | streamSend() | 流式文本对话 |
-| sendWithTools() | 支持工具调用的对话 |
+| sendWithTools(content, options?) | 支持工具调用的对话，透传 AgentOptions，提交前检查取消 |
 | getHistory() | 获取会话历史的独立副本 |
 | clear() | 清空历史并保留 System Prompt |
 
-使用临时上下文与成功后统一提交的策略，在串行请求前提下，任务正常返回后提交历史；模型请求失败或迭代预算耗尽时不提交。已反馈给模型的工具错误可以随正常结束的任务一起提交。
+使用临时上下文与成功后统一提交的策略，在串行请求前提下，任务正常返回后提交历史；模型请求失败、取消或迭代预算耗尽时不提交。已反馈给模型的工具错误可以随正常结束的任务一起提交。
 
 ### AgentRuntime
 
@@ -187,6 +197,14 @@ flowchart TD
 | executeToolCall() | 内部方法，将单次工具调用转换为 tool message |
 
 `maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，最后一轮仍可执行工具；若无最终文本则超限退出。
+
+### Reliability
+
+`src/utils/reliability.ts` 提供 `abortableSleep(ms, signal?)`、`withTimeout(task, {timeoutMs, signal?})`、`retry(task, options)` 及 `TimeoutError`。withTimeout 为每次执行创建内部 Controller，传播外部取消，使用 Promise.race 结束等待，finally 清理定时器及监听器；底层任务必须协作响应 Signal 才能停止自身工作。retry 使用有限次数和有上限的指数退避，取消优先于结果或重试。
+
+AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具，当前仅支持只读工具。
+
+CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、AgentRuntime 与工具层传递 Signal 并在关键异步边界检查。普通文本和流式路径尚未接入自研可靠性策略。
 
 ### ContextManager 与 TokenEstimator
 
@@ -205,13 +223,13 @@ CLI 创建一个共享实例（32768 / 4096 / 2048），分别注入 AgentRuntim
 | register() | 注册工具并检查名称冲突 |
 | get() | 根据名称查询工具 |
 | getSchemas() | 获取已注册工具的 Schema |
-| execute() | 动态执行指定工具 |
+| execute(name, args, signal?) | 动态执行指定工具并透传取消信号 |
 
 新增工具无需修改核心分发逻辑。
 
 ### defineTool
 
-接收名称、描述、Zod 对象 Schema 和业务函数，创建符合原有 `Tool` 接口的对象。创建时使用 `z.toJSONSchema(parameters, { io: 'input' })` 生成模型参数协议；调用时通过 `parameters.parse(args)` 校验并将解析结果传给业务函数。`z.output<TSchema>` 为业务函数提供静态类型；异步包装使校验错误以 Promise rejection 传播。
+接收名称、描述、Zod 对象 Schema 和业务函数，创建符合原有 `Tool` 接口的对象。创建时使用 `z.toJSONSchema(parameters, { io: 'input' })` 生成模型参数协议；调用时先检查取消，再通过 `parameters.parse(args)` 校验并将解析结果与 Signal 传给业务函数。`z.output<TSchema>` 为业务函数提供静态类型；异步包装使校验错误以 Promise rejection 传播。
 
 ## Agent Loop 与 Function Calling
 
@@ -245,7 +263,7 @@ sequenceDiagram
     end
 ```
 
-工具结果采用统一 JSON 协议：成功为 `{"success":true,"data":...}`，失败为 `{"success":false,"error":"..."}`，通过 `tool_call_id` 关联调用。普通工具错误反馈模型；LLM 请求失败、非法迭代配置、不支持的调用类型及预算耗尽直接终止。
+工具结果采用统一 JSON 协议：成功为 `{"success":true,"data":...}`，失败为 `{"success":false,"error":"..."}`，通过 `tool_call_id` 关联调用。普通工具错误和局部工具超时反馈模型；LLM 请求重试耗尽或不可重试失败、全局取消、非法配置、不支持的调用类型及预算耗尽直接终止。
 
 ## 快速开始
 
@@ -302,6 +320,8 @@ npx tsc --noEmit
 | /history | 查看当前会话历史 |
 | /clear | 清空会话历史，保留 System Prompt |
 | /exit | 退出程序 |
+| Ctrl+C（执行中） | 取消当前任务，保留已提交历史并继续交互 |
+| Ctrl+C（空闲） | 取消输入等待并退出 |
 
 ## 可用工具
 
@@ -377,24 +397,25 @@ npm run test:coverage
 
 ### 测试结果
 
-Day 5 本地测试快照（2026-11-29）：11 个测试文件、226 个测试全部通过，耗时 318ms；`npm run typecheck` 通过（仅 src）。新增 83 个 Token 估算、上下文管理及集成测试；代码及测试版本 0859c4a。
+Day 5 本地测试快照（2026-11-30）：13 个测试文件、284 个测试全部通过，耗时 323ms；`npx tsc --noEmit` 通过（仅 src）。新增 58 个可靠性专项用例，适配 9 个旧失败用例的调用协议断言；源码 ded2072，测试 f17c546。
 
 ### 覆盖率报告
 
 | 模块 | Statements | Branches | Functions | Lines |
 |---|---:|---:|---:|---:|
-| All files | 89.06% | 83.47% | 89.74% | 88.88% |
-| agent.ts | 97.61% | 90% | 100% | 97.56% |
+| All files | 91.64% | 86.62% | 93.33% | 91.47% |
+| agent.ts | 97.14% | 92.3% | 100% | 97.01% |
 | context-manager.ts | 100% | 100% | 100% | 100% |
 | token-estimator.ts | 100% | 100% | 100% | 100% |
 | llm.ts | 12% | 0% | 25% | 12% |
-| session.ts | 96.55% | 100% | 85.71% | 96.55% |
+| session.ts | 96.77% | 100% | 85.71% | 96.77% |
 | registry.ts | 100% | 100% | 100% | 100% |
 | get-current-time.ts | 100% | 100% | 100% | 100% |
 | define-tool.ts | 100% | 100% | 100% | 100% |
 | list-directory.ts | 100% | 50% | 100% | 100% |
-| read-file.ts | 90.47% | 76.92% | 100% | 90.47% |
+| read-file.ts | 88% | 76.92% | 100% | 88% |
 | safe-path.ts | 100% | 100% | 100% | 100% |
+| reliability.ts | 100% | 95.45% | 100% | 100% |
 
 整体报告包含测试辅助模块 `workspace.ts`。覆盖率不是正确性或安全性的证明。
 
@@ -408,6 +429,7 @@ Day 5 本地测试快照（2026-11-29）：11 个测试文件、226 个测试全
 - 使用参数化测试验证边界条件。
 - 使用故障注入验证异常情况下的会话状态一致性。
 - 注入固定成本估算器，验证连续窗口、每轮裁剪、预算超限阻止请求、流式提前退出及完整历史保留。
+- Fake Timers 精确验证超时、退避上限、取消及定时器清理；Mock 验证模型重试不重放工具、全局取消与历史保护。
 - 优先覆盖关键业务行为，而非单纯追求覆盖率数字。
 
 单元测试无需真实模型 API 请求。
@@ -510,9 +532,10 @@ CLI
 | Day 3：Agent Loop | 完成 | [学习日记](docs/learning/day03.md) |
 | Day 4：Tool Schema 与 Zod | 完成 | [学习日记](docs/learning/day04.md) |
 | Day 5：Context Management | 完成 | [学习日记](docs/learning/day05.md) |
-| Day 6：Reliability | 下一步 | [课程路线](docs/roadmap.md) |
+| Day 6：Reliability | 完成 | [学习日记](docs/learning/day06.md) |
+| Day 7：Integrated Practice | 下一步 | [课程路线](docs/roadmap.md) |
 
-Day 5 真实 DeepSeek CLI 验证自我介绍（1 轮/0 工具）、时间查询（2 轮/1 工具）、五个核心源码分析（3 轮/6 工具）。六次请求的估算输入为 353、774、908、989、1200、7067 Tokens，均未触发历史裁剪；实际裁剪和超限行为已由 Mock 集成测试验证。Day 4 已验证根目录 `.env` 访问拒绝；真实自主纠错尚待验证。
+Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
 更多信息：[完整学习路线](docs/roadmap.md) · [当前交接状态](docs/progress.md)。
 
@@ -521,13 +544,14 @@ Day 5 真实 DeepSeek CLI 验证自我介绍（1 轮/0 工具）、时间查询�
 - Agent Loop 使用非流式模型请求，工具串行执行。
 - 尚未实现 Streaming Function Calling。
 - 自定义 Zod refine 约束不一定能导出至 JSON Schema；当前工厂采用同步解析，尚不支持异步校验。模型对工具权限的理解仍可能有误。
-- 已有基础文件访问控制，尚无生产级权限沙箱、工具超时及取消机制。
+- 已有基础文件访问控制、单次工具超时与取消，尚无生产级权限沙箱；非协作任务可能在超时后继续运行。
 - 工具错误反馈已实现，真实模型的可修复错误自主恢复仍需验证。
 - 会话历史存储于内存中，暂不支持持久化。
 - 当前会话管理以串行请求为前提，尚未实现并发控制。
 - 已有启发式输入预算与滑动窗口；估算不是模型真实 Token 上界，未限制 API 输出长度，尚无上下文压缩或当前长任务降级策略。
 - 完整内存历史仍持续增长；消息分组不验证每个 tool_call_id 的协议完整性。
-- 无法回滚已执行工具产生的外部副作用。
+- 无法回滚已执行工具产生的外部副作用；无幂等性保障、整体 Deadline、Jitter 或 Retry-After 处理；429 尚未区分额度耗尽。
+- 自研可靠性策略仅接入 Agent 工具对话路径；客户端取消不证明远端推理或计费停止，Ctrl+D 等边界未单独实测。
 - LLMClient 测试覆盖仍偏低；源码类型检查不包含 tests，覆盖率统计包含 helper。
 - 尚未实现模型输出自动验证；真实 CLI 尚未触发历史裁剪，普通及流式链路由 Mock 测试验证。
 
