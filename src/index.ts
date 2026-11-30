@@ -59,12 +59,41 @@ const rl = createInterface({
 });
 
 async function main(): Promise<void> {
+  let currentController: AbortController | undefined;
+  const shutdownController = new AbortController();
+
+
+  rl.on('error', (err) => {
+    console.error(`读取输入时发生错误: ${err.message}`);
+  })
+  rl.on('close', () => {
+    console.log('输入流已关闭。');
+    if (currentController) {
+      currentController.abort();
+    }
+
+    shutdownController.abort();
+  })
+  rl.on('SIGINT', () => {
+    // TODO:
+    // 如果当前有任务正在运行
+    // 调用 currentController.abort(...)
+    if (currentController) {
+      currentController.abort(new Error('Task cancelled'));
+    } else {
+      // 如果当前没有任务运行
+      // 关闭 readline，结束交互
+      shutdownController.abort();
+    }
+
+
+  });
   // TODO: 打印欢迎信息
   stdout.write('欢迎使用前端研发助手，请输入你的问题，输入 "/exit" 退出。\n');
   // TODO: 循环读取用户输入
   try {
-    while (true) {
-      const input = (await rl.question('> ')).trim();
+    while (!shutdownController.signal.aborted) {
+      const input = (await rl.question('> ', { signal: shutdownController.signal })).trim();
       const command = input.toLowerCase();
       // TODO: 处理特殊命令
       switch (command) {
@@ -86,7 +115,9 @@ async function main(): Promise<void> {
           continue;
         default:
           try {
-            const res = await session.sendWithTools(input);
+            currentController = new AbortController();
+
+            const res = await session.sendWithTools(input, { signal: currentController.signal });
             stdout.write(`助手: ${res}`);
 
             // for await (const chunk of iterator) {
@@ -94,22 +125,30 @@ async function main(): Promise<void> {
             // }
             stdout.write('\n');
           } catch (error) {
-            const message = error instanceof Error
-              ? error.message
-              : String(error);
+            if (currentController?.signal.aborted) {
+              console.log('[Agent] Task cancelled');
+            } else {
+              const message = error instanceof Error
+                ? error.message
+                : String(error);
 
-            console.error(`请求失败: ${message}`);
+              console.error(`请求失败: ${message}`);
+            }
+
+          } finally {
+            currentController = undefined;
           }
       }
     }
+  } catch (error) {
+    if (!shutdownController.signal.aborted) {
+      throw error;
+    }
+
+    stdout.write('再见！\n');
   } finally {
     rl.close();
-    rl.on('error', (err) => {
-      console.error(`读取输入时发生错误: ${err.message}`);
-    })
-    rl.on('close', () => {
-      console.log('输入流已关闭。');
-    })
+
   }
 }
 

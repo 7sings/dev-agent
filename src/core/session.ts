@@ -1,5 +1,5 @@
 import type { Message } from '../types.js';
-import type { AgentRuntime } from './agent.js';
+import type { AgentOptions, AgentRuntime } from './agent.js';
 import type { ContextManager } from './context-manager.js';
 import type { LLMClient } from './llm.js';
 
@@ -15,14 +15,15 @@ export class ChatSession {
         // TODO: 初始化 system message
         this.messages.push({ role: 'system', content: systemPrompt });
     }
-    async sendWithTools(content: string): Promise<string> {
+    async sendWithTools(content: string, options: AgentOptions = {}): Promise<string> {
+        options.signal?.throwIfAborted();
         const tempMessages: Message[] = [
             ...this.messages,
             { role: 'user', content },
         ];
 
-        const result = await this.agent.run(tempMessages);
-
+        const result = await this.agent.run(tempMessages, options);
+        options.signal?.throwIfAborted();
         this.messages = result.messages;
 
         return result.content;

@@ -12,6 +12,12 @@ export interface ChatOptions {
   messages: Message[];
   tools?: ChatCompletionTool[];
   toolChoice?: ChatCompletionToolChoiceOption;
+
+  /** 当前模型请求的取消信号 */
+  signal?: AbortSignal;
+
+  /** SDK 自身的重试次数 */
+  maxRetries?: number;
 }
 
 export class LLMClient {
@@ -33,7 +39,7 @@ export class LLMClient {
     options: ChatOptions
   ): Promise<ChatCompletionMessage> {
     // TODO 1: 从 options 中获取请求参数
-    const { messages, tools, toolChoice } = options;
+    const { messages, tools, toolChoice, signal, maxRetries } = options;
     // TODO 2: 调用 Chat Completions API
     const response = await this.client.chat.completions.create({
       model: this.model,
@@ -41,6 +47,9 @@ export class LLMClient {
       tools,
       tool_choice: toolChoice,
       stream: false
+    }, {
+      signal,
+      maxRetries
     });
     // TODO 3: 校验响应
     const assistantMessage = response.choices[0]?.message;

@@ -30,10 +30,11 @@ export const readFileTool = defineTool({
     parameters: z.strictObject({
         path: z.string().regex(/\S/).describe('Relative path within the project')
     }),
-    async execute(args) {
+    async execute(args, signal) {
 
         const { path } = args;
         const safePath = await resolveSafePath(path);
+        signal?.throwIfAborted();
         const fileName = basename(safePath).toLowerCase();
 
         if (
@@ -51,6 +52,7 @@ export const readFileTool = defineTool({
 
 
         const stats = await stat(safePath);
+        signal?.throwIfAborted();
         if (!stats.isFile()) {
             throw new Error(`Path is not a file: ${path}`);
         }
@@ -61,13 +63,16 @@ export const readFileTool = defineTool({
 
 
         try {
-            const content = await readFile(safePath, 'utf-8');
+            const content = await readFile(safePath, { encoding: 'utf-8', signal: signal });
+            signal?.throwIfAborted();
+
             return {
                 path: relative(process.cwd(), safePath),
                 content,
             };
 
         } catch (error) {
+            signal?.throwIfAborted();
             throw new Error(`Failed to read file: ${error instanceof Error ? error.message : String(error)}`);
         }
     }

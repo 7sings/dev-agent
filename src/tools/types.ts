@@ -8,5 +8,5 @@ export interface Tool {
 
     readonly schema: ChatCompletionFunctionTool;
 
-    execute(args: unknown): Promise<unknown>;
+    execute(args: unknown, signal?: AbortSignal): Promise<unknown>;
 }

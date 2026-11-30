@@ -10,17 +10,20 @@ export const listDirectoryTool = defineTool({
     parameters: z.strictObject({
         path: z.string().regex(/\S/).describe('Relative path within the project')
     }),
-    async execute(args) {
+    async execute(args, signal) {
 
         const { path } = args;
-
+        signal?.throwIfAborted();
         try {
             // TODO 3: 读取目录
             const safePath = await resolveSafePath(path);
+            signal?.throwIfAborted();
 
             const entries = await readdir(safePath, {
                 withFileTypes: true,
             });
+            signal?.throwIfAborted();
+
             // TODO 4: 返回结构化数据
             return entries.map(entry => ({
                 name: entry.name,
@@ -33,6 +36,7 @@ export const listDirectoryTool = defineTool({
                             : 'other',
             }));
         } catch (error) {
+            signal?.throwIfAborted();
             throw new Error(`Failed to list directory: ${error instanceof Error ? error.message : String(error)}`);
         }
     },

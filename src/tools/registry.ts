@@ -33,8 +33,10 @@ export class ToolRegistry {
 
     async execute(
         name: string,
-        args: unknown
+        args: unknown,
+        signal?: AbortSignal
     ): Promise<unknown> {
+        signal?.throwIfAborted();
         // TODO: 查找工具
         const tool = this.tools.get(name);
         // TODO: 处理工具不存在的情况
@@ -42,6 +44,6 @@ export class ToolRegistry {
             throw new Error(`Tool with name "${name}" is not registered.`);
         }
         // TODO: 执行工具并返回结果
-        return tool.execute(args);
+        return tool.execute(args, signal);
     }
 }

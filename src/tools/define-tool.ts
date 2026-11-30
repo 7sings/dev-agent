@@ -12,7 +12,8 @@ export interface ToolDefinition<
     parameters: TSchema;
 
     execute(
-        args: z.output<TSchema>
+        args: z.output<TSchema>,
+        signal?: AbortSignal
     ): Promise<unknown>;
 }
 
@@ -44,9 +45,10 @@ export function defineTool<
     return {
         name,
         schema,
-        async execute(args: unknown) {
+        async execute(args: unknown, signal?: AbortSignal) {
+            signal?.throwIfAborted();
             const safeArgs = parameters.parse(args);
-            return definition.execute(safeArgs);
+            return definition.execute(safeArgs, signal);
         }
     }
 
