@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 7 / 28**
+**当前进度：Day 7 / 28（含 MCP & Skills 加餐；基础接入已实现，完整 Code Review 验收待补）**
 
 ## 功能
 
@@ -34,6 +34,8 @@
 - [x] Agent 单次模型/工具超时、协作式取消与资源清理
 - [x] 模型请求有限重试、指数退避及 SDK 重试隔离
 - [x] CLI Ctrl+C 取消当前任务、取消后继续交互
+- [x] MCP stdio Server / Client、JSON 配置驱动的多 Server 接入与 Tool Adapter
+- [x] Skills 启动时目录发现、元数据注入与正文按需加载
 - [x] Vitest 自动化单元测试
 - [x] V8 测试覆盖率统计
 
@@ -47,8 +49,9 @@
 - [ ] LangGraph 工作流编排
 - [ ] Checkpoint 与任务恢复
 - [ ] Human-in-the-loop
-- [ ] MCP Server / Client
-- [ ] Skills 集成
+- [ ] MCP 权限白名单、取消透传、分页与生命周期加固
+- [ ] Skills 多目录、动态注册及上下文同步
+- [ ] Tool Discovery、Subagent 与 Plugin 管理
 - [ ] RAG
 - [ ] Agent Evaluation
 - [ ] Tracing 与可观测性
@@ -69,6 +72,8 @@
 | JSON Schema | 工具参数描述 |
 | Zod 4 | 参数校验、类型推导与 JSON Schema 生成 |
 | ripgrep | 本地字面量代码搜索 |
+| MCP SDK | stdio 协议、Server / Client 与工具发现 |
+| gray-matter | Skill Markdown Frontmatter 解析 |
 | Vitest | 自动化单元测试 |
 | V8 Coverage | 测试覆盖率统计 |
 
@@ -90,7 +95,13 @@ dev-agent/
 │   │   ├── get-current-time.ts
 │   │   ├── list-directory.ts
 │   │   ├── read-file.ts
-│   │   └── search-code.ts
+│   │   ├── search-code.ts
+│   │   └── load-skill.ts
+│   ├── mcp/
+│   │   ├── client.ts
+│   │   ├── manager.ts
+│   │   ├── adapter.ts
+│   │   └── project-server.ts
 │   ├── utils/
 │   │   ├── reliability.ts
 │   │   ├── safe-path.ts
@@ -98,9 +109,15 @@ dev-agent/
 │   ├── playground/
 │   │   ├── function-calling.ts
 │   │   ├── zod.ts
-│   │   └── reliability.ts
+│   │   ├── reliability.ts
+│   │   └── mcp-manager.ts
 │   ├── types.ts
 │   └── index.ts
+├── skills/
+│   ├── loader.ts
+│   └── frontend-review/
+│       └── skill.md  # 当前提交小写；须改为 SKILL.md
+├── mcp.json
 ├── tests/
 │   ├── core/
 │   │   ├── session.test.ts
@@ -164,6 +181,14 @@ flowchart TD
     Context --> Estimator["TokenEstimator"]
     LLM --> Provider
     Registry --> Tools
+    CLI --> MCP["McpManager"]
+    MCP --> Adapter["MCP Adapter"]
+    Adapter --> Registry
+    Adapter --> Server["MCP Servers (stdio)"]
+    CLI --> Skills["SkillRegistry"]
+    Skills --> Session
+    Registry --> LoadSkill["load_skill"]
+    LoadSkill --> Skills
     Tools --> Validator["Zod 参数校验（defineTool 包装）"]
     Tools --> SafePath["SafePath（文件工具）"]
 ```
@@ -209,7 +234,7 @@ flowchart TD
 
 `src/utils/reliability.ts` 提供 `abortableSleep(ms, signal?)`、`withTimeout(task, {timeoutMs, signal?})`、`retry(task, options)` 及 `TimeoutError`。withTimeout 为每次执行创建内部 Controller，传播外部取消，使用 Promise.race 结束等待，finally 清理定时器及监听器；底层任务必须协作响应 Signal 才能停止自身工作。retry 使用有限次数和有上限的指数退避，取消优先于结果或重试。
 
-AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具，当前仅支持只读工具。
+AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具只读；第三方 MCP 尚未限制为只读工具。
 
 CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、AgentRuntime 与工具层传递 Signal 并在关键异步边界检查。普通文本和流式路径尚未接入自研可靠性策略。
 
@@ -237,6 +262,14 @@ CLI 创建一个共享实例（32768 / 4096 / 2048），分别注入 AgentRuntim
 ### defineTool
 
 接收名称、描述、Zod 对象 Schema 和业务函数，创建符合原有 `Tool` 接口的对象。创建时使用 `z.toJSONSchema(parameters, { io: 'input' })` 生成模型参数协议；调用时先检查取消，再通过 `parameters.parse(args)` 校验并将解析结果与 Signal 传给业务函数。`z.output<TSchema>` 为业务函数提供静态类型；异步包装使校验错误以 Promise rejection 传播。
+
+### MCP 与 Skills
+
+`mcp.json` 声明 Server 的 command、args、可选 env/cwd；McpManager 校验配置、逐个连接并通过 Adapter 注册工具，名称为 `mcp_<serverName>_<toolName>`。自研 project-info Server 查询 package.json；第三方 Filesystem Server 的启动参数限制目录为 src。Adapter 将 inputSchema 转为 Function Calling parameters，转发 callTool，并将 isError 转成异常。当前仅支持启动时 stdio 接入，不支持热插拔；所有发现工具默认注册。
+
+`skills/loader.ts` 扫描项目 skills 下的一级目录，使用 gray-matter 解析、Zod 校验 name/description；CLI 将元数据目录加入 System Prompt，`load_skill` 按名称加载正文。frontend-review 提供审查步骤与 P0/P1/P2 输出规范。目录发现会读取整个文件，但正文不会预先注入模型上下文。尚不支持外部路径导入、运行时更新目录、脚本执行或 Plugin 安装。
+
+MCP 是外部能力接入协议，Function Calling 是模型工具调用机制，Skill 是知识与流程复用。均通过既有 Registry / AgentRuntime 协作。
 
 ## Agent Loop 与 Function Calling
 
@@ -305,6 +338,8 @@ LLM_MODEL=your_model_id
 
 ### 3. 启动 CLI
 
+从项目根目录启动。当前 Git 中 `skills/frontend-review/skill.md` 与 Loader 所需 `SKILL.md` 大小写不一致；在大小写敏感系统上需先修正文件名。默认 mcp.json 会启动自研及第三方 Filesystem MCP（npx -y 可能联网安装并执行包）；仅在可信测试工作区运行，不授权模型使用写入工具。MCP 不受本地文件工具权限约束。若只需要自研 MCP，可从配置中移除 filesystem 项后重启。
+
 ```bash
 npx tsx src/index.ts
 ```
@@ -317,7 +352,15 @@ npx tsx src/playground/function-calling.ts
 
 独立验证模型决策、本地工具执行及工具结果反馈流程。
 
-### 5. 类型检查
+### 5. MCP 集成实验
+
+```bash
+npx tsx src/playground/mcp-manager.ts
+```
+
+通过真实 stdio Server 验证配置、发现、Schema 适配、调用、非法参数、预取消及关闭接口。需要 Node/npm 与可用的第三方 MCP 包；不调用 LLM。
+
+### 6. 类型检查
 
 ```bash
 npx tsc --noEmit
@@ -341,6 +384,9 @@ npx tsc --noEmit
 | list_directory | 查看 src 内的目录结构 |
 | read_file | 读取 src 内允许的 UTF-8 文本文件 |
 | search_code | 在 src 及子目录搜索字面量文本，返回路径、行号、代码与截断标记 |
+| load_skill | 加载已发现 Skill 的完整指令 |
+| mcp_project-info_get_project_info | 查询项目基本信息、依赖或 npm scripts |
+| mcp_filesystem_* | 配置驱动发现的第三方文件系统能力（含潜在写入能力） |
 
 示例参数：
 
@@ -352,7 +398,7 @@ npx tsc --noEmit
 
 ### 文件工具访问边界
 
-路径相对于项目根目录，例如 `src/core/agent.ts`；CLI 应从项目根目录启动。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。
+以下仅针对内置文件工具，不适用于第三方 MCP。路径相对于项目根目录，例如 `src/core/agent.ts`；CLI 应从项目根目录启动。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。
 
 这是可信本地工作区的基础控制，不是生产级沙箱；仍存在竞态及敏感信息识别不完整等风险。文件内容会进入模型上下文，不应将真实密钥交给工具。
 
@@ -467,7 +513,7 @@ LLMClient 不负责工具执行，ToolRegistry 不负责模型调用，ChatSessi
 
 ### 4. 信任边界
 
-模型生成的工具参数属于不可信输入。三个内置工具使用严格 Zod 对象 Schema，拒绝额外属性及空白字符串；权限与业务约束仍由程序执行。
+模型生成的工具参数属于不可信输入。内置工具通过 Zod 校验；MCP Adapter 仅校验参数对象，具体契约由 Server 校验。权限与业务约束仍由程序执行。
 
 TypeScript 类型与 JSON Schema 描述不能替代运行时校验。工具执行前需要验证参数结构、类型及业务语义。
 
@@ -545,6 +591,7 @@ CLI
 | Day 5：Context Management | 完成 | [学习日记](docs/learning/day05.md) |
 | Day 6：Reliability | 完成 | [学习日记](docs/learning/day06.md) |
 | Day 7：Integrated Practice | 完成 | [学习日记](docs/learning/day07.md) |
+| Day 7 Bonus：MCP & Skills | 基础接入完成，验收待补 | [学习记录](docs/learning/day07-bonus.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -552,7 +599,13 @@ Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分�
 
 Day 7：学习者本地 Playground 97/97；真实 CLI 验证搜索定位、跨文件理解、截断感知、权限错误恢复和任务取消。上下文日志出现 removedTurns=2。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。
 
+Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4 个场景完成，Skill 自动激活后第 4 轮 LLM 请求 60s 超时，完整审查报告未验证。以上不代表最新提交的正式测试及类型检查已重新通过。
+
 ## 当前局限
+
+- MCP Adapter 未向 callTool 透传 Signal；仅有调用前后检查。初始化后的 Skill 失败可能绕过关闭逻辑；关闭结果未检查，部分注册未回滚。
+- MCP 工具无白名单、最终名称约束及分页；全量工具 Schema 占用上下文。第三方包未锁定版本，MCP 并非安全沙箱。
+- Skill 文件名大小写不一致，发现与加载的 trimStart 策略不一致；外部 Skill 仍需明确授权。当前只有启动时目录发现。
 
 - Agent Loop 使用非流式模型请求，工具串行执行。
 - 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 尚无按行读取。
