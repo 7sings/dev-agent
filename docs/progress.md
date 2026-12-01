@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-01。Day 1–6 已完成；Day 7 核心实现、Playground 与真实 Agent 验收完成，正式回归待本地执行。
+更新日期：2026-12-01。Day 1–6 已完成；Day 7 已完成开发与验收；下一阶段 Day 8。
 
 ## 最新架构与接口
 
@@ -23,11 +23,11 @@
 
 ## 最新验证
 
-2026-12-01：学习者本地 Playground 97/97（7 + 17 + 16 + 26 + 31）；真实 CLI 主要五场景通过，部分日志由 /history 重建，取消后恢复依据学习者报告。权限错误自主恢复、截断感知、跨文件搜索阅读；真实 ContextManager 日志 removedTurns=2，输入估算相邻迭代 25642 → 7186（不同输入，不是精确裁剪量）。正式新增 ripgrep.test.ts 与 search-code.test.ts 已提交 GitHub，尚未执行 Vitest、覆盖率和 tsc。
+2026-12-01：学习者本地 Playground 97/97（7 + 17 + 16 + 26 + 31）；真实 CLI 主要五场景通过，部分日志由 /history 重建，取消后恢复依据学习者报告。权限错误自主恢复、截断感知、跨文件搜索阅读；真实 ContextManager 日志 removedTurns=2，输入估算相邻迭代 25642 → 7186（不同输入，不是精确裁剪量）。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。 search-code 四项均 100%；ripgrep 98.14/96.55/100/98.14（未覆盖第 61 行）。
 
 2026-11-30：13 个测试文件、284/284 通过（新增 58），323ms；npx tsc --noEmit 通过（src 范围）。Playground 34/34（sleep 8、timeout 13、retry 13），退避实测 20/41/51/51ms；正式 Fake Timers 验证精确退避。旧测试 9 个失败均为 Signal 实参变化，适配后全过。覆盖率 Statements 91.64%、Branches 86.62%、Functions 93.33%、Lines 91.47%，含 helper；reliability 100/95.45/100/100，agent 97.14/92.3/100/97.01，session 96.77/100/85.71/96.77，llm 12/0/25/12；context-manager、token-estimator 四项 100%。
 
-真实 DeepSeek CLI：时间查询 2 轮/1 工具（348、533）；分析 src/core 第 3 轮请求阶段取消（此前目录 + 5 文件，611、819、7804）；/history 仅保留首次成功对话；取消后时间查询 2 轮/1 工具（592、726）；空闲退出正常。removedTurns 均 0，真实裁剪未触发。Mock 验证重试、超时、退避取消、工具中取消及不重放已执行工具。未单独实测 Ctrl+D、真实超时及真实重试；客户端取消不代表远端停止推理/计费。
+真实 DeepSeek CLI：时间查询 2 轮/1 工具（348、533）；分析 src/core 第 3 轮请求阶段取消（此前目录 + 5 文件，611、819、7804）；/history 仅保留首次成功对话；取消后时间查询 2 轮/1 工具（592、726）；空闲退出正常。removedTurns 均 0，当日真实裁剪未触发（Day 7 已触发）。Mock 验证重试、超时、退避取消、工具中取消及不重放已执行工具。未单独实测 Ctrl+D、真实超时及真实重试；客户端取消不代表远端停止推理/计费。
 
 ## 未确认事项与技术债
 
@@ -38,9 +38,9 @@
 - 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
-## 下一任务：Day 8（完成回归后）
+## 下一任务：Day 8
 
-先在本地同步 GitHub main，确认未提交修改，执行 npm test、npm run test:coverage、npm run typecheck，提供实际结果并更新本快照。随后进入 Agent Orchestration，以 LangGraph 为主，按 roadmap 拟定逐日 Task。Day 7 不再新增功能。
+本地正式回归及类型检查已通过；文档提交后仍需同步并确认 git status --short。进入 Agent Orchestration，以 LangGraph 为主，按 roadmap 拟定逐日 Task。Day 7 不再新增功能。
 
 新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。
 
