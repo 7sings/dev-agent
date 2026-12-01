@@ -26,7 +26,7 @@
 
 ## 最新验证
 
-2026-12-01 加餐：学习者本地 MCP Playground 10/10（1666.26ms），Case 6 由 src 改为 . 后通过；预取消及关闭接口不证明执行中取消和子进程退出。真实 CLI 4/5 完成：自主 MCP 选择、第三方查询、MCP/本地工具协作、权限错误恢复（实际访问 / 而非项目根）；第 5 场景自动 load_skill、源码读取与 MCP 调用成功推进，第 4 轮估算输入 14390，LLM 60s 超时，最终 P0/P1/P2 报告未验证。最新提交仍为默认 60s；建议入口设置 180s 后复测。未重跑正式回归、类型检查或覆盖率；以下 351/351 是加餐前快照。
+2026-12-01 加餐：学习者本地 MCP Playground 10/10（1666.26ms），Case 6 由 src 改为 . 后通过；预取消及关闭接口不证明执行中取消和子进程退出。真实 CLI 4/5 完成：自主 MCP 选择、第三方查询、MCP/本地工具协作、权限错误恢复（实际访问 / 而非项目根）；第 5 场景自动 load_skill、源码读取与 MCP 调用成功推进，第 4 轮估算输入 14390，LLM 60s 超时，最终 P0/P1/P2 报告未验证。CLI 已覆盖为 180s，待复测；Runtime 默认仍为 60s。未重跑正式回归、类型检查或覆盖率；以下 351/351 是加餐前快照。
 
 2026-12-01：学习者本地 Playground 97/97（7 + 17 + 16 + 26 + 31）；真实 CLI 主要五场景通过，部分日志由 /history 重建，取消后恢复依据学习者报告。权限错误自主恢复、截断感知、跨文件搜索阅读；真实 ContextManager 日志 removedTurns=2，输入估算相邻迭代 25642 → 7186（不同输入，不是精确裁剪量）。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。 search-code 四项均 100%；ripgrep 98.14/96.55/100/98.14（未覆盖第 61 行）。
 
@@ -36,9 +36,9 @@
 
 ## 未确认事项与技术债
 
-- 加餐 Review：Git 文件 `skills/frontend-review/skill.md` 与 Loader 所需 `SKILL.md` 大小写不一致；发现 trimStart 与加载 raw 不一致。先修复跨平台启动及解析一致性，删除 Skill 调试日志。
-- MCP 初始化完成后 Skill 等初始化失败可绕过 main 的 finally；Adapter 未透传请求取消，Manager 无注册回滚、重复初始化及关闭失败处理；第三方工具全量暴露（可能写入），不继承 SafePath；增加工具白名单、固定可信依赖版本。分页、名称约束、输出预算待补。
-- 本次只更新文档，未修改业务源码或 Skill 文件名。具体问题及建议见 [Day 7 Bonus](learning/day07-bonus.md)。
+- 加餐 Review 已修复：Git 文件统一为 `SKILL.md`；发现与加载统一 trimStart，删除调试日志并增加带路径的元数据错误提示。待本地回归。
+- CLI 已扩大 try/finally，覆盖 MCP 与 Skill 初始化；Adapter 未透传请求取消，Manager 无注册回滚、重复初始化及关闭失败处理；第三方工具全量暴露（可能写入），不继承 SafePath；增加工具白名单、固定可信依赖版本。分页、名称约束、输出预算待补。
+- 本次经学习者授权提交上述修复；未重跑本地测试。具体问题及建议见 [Day 7 Bonus](learning/day07-bonus.md)。
 
 - 本地未提交状态不可见；收尾后需 git pull 与 git status --short 确认。
 - Token 估算存在误差；32K 是本地预算非模型规格，输出预留尚未绑定 API 参数；当前任务超限直接失败，无压缩或工具结果摘要。
@@ -49,7 +49,7 @@
 
 ## 下一任务：Day 8
 
-先同步文档并确认 git status --short，处理加餐关键 Review 项，复测 Code Review、退出、npm run typecheck、npm test。基础 Day 7 回归已通过，但加餐后尚未重跑。然后进入 Agent Orchestration，以 LangGraph 为主，按 roadmap 拟定逐日 Task；不追加新功能。
+先同步文档并确认 git status --short，确认已提交修复，后续处理 MCP 取消透传及工具白名单，复测 Code Review、退出、npm run typecheck、npm test。基础 Day 7 回归已通过，但加餐后尚未重跑。然后进入 Agent Orchestration，以 LangGraph 为主，按 roadmap 拟定逐日 Task；不追加新功能。
 
 新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。
 
