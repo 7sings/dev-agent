@@ -116,7 +116,7 @@ dev-agent/
 ├── skills/
 │   ├── loader.ts
 │   └── frontend-review/
-│       └── skill.md  # 当前提交小写；须改为 SKILL.md
+│       └── SKILL.md
 ├── mcp.json
 ├── tests/
 │   ├── core/
@@ -234,7 +234,7 @@ flowchart TD
 
 `src/utils/reliability.ts` 提供 `abortableSleep(ms, signal?)`、`withTimeout(task, {timeoutMs, signal?})`、`retry(task, options)` 及 `TimeoutError`。withTimeout 为每次执行创建内部 Controller，传播外部取消，使用 Promise.race 结束等待，finally 清理定时器及监听器；底层任务必须协作响应 Signal 才能停止自身工作。retry 使用有限次数和有上限的指数退避，取消优先于结果或重试。
 
-AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具只读；第三方 MCP 尚未限制为只读工具。
+CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具只读；第三方 MCP 尚未限制为只读工具。
 
 CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、AgentRuntime 与工具层传递 Signal 并在关键异步边界检查。普通文本和流式路径尚未接入自研可靠性策略。
 
@@ -338,7 +338,7 @@ LLM_MODEL=your_model_id
 
 ### 3. 启动 CLI
 
-从项目根目录启动。当前 Git 中 `skills/frontend-review/skill.md` 与 Loader 所需 `SKILL.md` 大小写不一致；在大小写敏感系统上需先修正文件名。默认 mcp.json 会启动自研及第三方 Filesystem MCP（npx -y 可能联网安装并执行包）；仅在可信测试工作区运行，不授权模型使用写入工具。MCP 不受本地文件工具权限约束。若只需要自研 MCP，可从配置中移除 filesystem 项后重启。
+从项目根目录启动。Skill 文件名统一为 `SKILL.md`。默认 mcp.json 会启动自研及第三方 Filesystem MCP（npx -y 可能联网安装并执行包）；仅在可信测试工作区运行，不授权模型使用写入工具。MCP 不受本地文件工具权限约束。若只需要自研 MCP，可从配置中移除 filesystem 项后重启。
 
 ```bash
 npx tsx src/index.ts
@@ -603,9 +603,9 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 ## 当前局限
 
-- MCP Adapter 未向 callTool 透传 Signal；仅有调用前后检查。初始化后的 Skill 失败可能绕过关闭逻辑；关闭结果未检查，部分注册未回滚。
+- MCP Adapter 未向 callTool 透传 Signal；仅有调用前后检查。CLI 已将初始化纳入 MCP 关闭保护；关闭结果未检查，部分注册未回滚。
 - MCP 工具无白名单、最终名称约束及分页；全量工具 Schema 占用上下文。第三方包未锁定版本，MCP 并非安全沙箱。
-- Skill 文件名大小写不一致，发现与加载的 trimStart 策略不一致；外部 Skill 仍需明确授权。当前只有启动时目录发现。
+- Skill 文件名与 trimStart 策略已统一，待本地回归；外部 Skill 仍需明确授权。当前只有启动时目录发现。
 
 - Agent Loop 使用非流式模型请求，工具串行执行。
 - 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 尚无按行读取。
