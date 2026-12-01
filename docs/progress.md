@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-11-30。Day 1–6 已完成开发与主要验收；下一阶段 Day 7。Day 6 核心源码提交 ded2072，测试提交 f17c546。验证数据来自学习者本地报告。
+更新日期：2026-12-01。Day 1–6 已完成；Day 7 核心实现、Playground 与真实 Agent 验收完成，正式回归待本地执行。
 
 ## 最新架构与接口
 
@@ -15,11 +15,15 @@
 - `ContextManager(estimator, options)`：contextWindow 安全正整数；reservedOutputTokens 与 safetyMargin 安全非负整数，margin 默认 0，固定输入预算必须为正。calculateBudget(tools) 扣除输出预留、安全余量及工具成本；messageBudget 必须为正。
 - `prepare(messages, tools?)`：保护 system 和最后一轮（包含当前工具链），超限抛错；逆序贪心保留最长连续历史后缀，返回 messages、estimatedInputTokens、messageTokens、toolTokens、removedTurns。不修改输入数组或消息对象；不做深拷贝。估算输入 = 消息 + 工具成本。
 - CLI（src/index.ts）共享 ContextManager，配置 32768 / 4096 / 2048；实际 CLI 默认调用 sendWithTools。Context 日志记录估算输入与本轮排除历史轮次数，不累计为永久删除。
-- ToolRegistry：注册、查找、Schema 收集与分发；名称必须与 Schema 一致。defineTool 使用 Zod 4 生成 input JSON Schema，异步包装 parse，业务参数为 z.output；三个工具 strictObject + 非空白正则。
+- ToolRegistry：注册、查找、Schema 收集与分发；名称必须与 Schema 一致。defineTool 使用 Zod 4 生成 input JSON Schema，异步包装 parse，业务参数为 z.output；四个工具 strictObject + 非空白正则。
 - executeToolCall：成功/失败包装为 JSON {success:true,data} / {success:false,error}，保留 tool_call_id；工具错误反馈模型。
-- 文件工具：get_current_time、list_directory、read_file；SafePath 逻辑与真实路径限制 src；普通文件、扩展名、敏感文件名及 64 KiB 限制。仅可信本地工作区。
+- 文件工具：get_current_time、list_directory、read_file、search_code；SafePath 逻辑与真实路径限制 src；普通文件、扩展名、敏感文件名及 64 KiB 限制。仅可信本地工作区。
+
+- `search_code`：字面量查询、默认 src、区分大小写、maxResults 默认 30（1–100）；resolveSafePath + stat 目录检查，iglob 扩展名白名单及敏感名排除，64 KiB 文件限制，不递归跟随符号链接。`runRipgrep(args, {signal?,maxStdoutBytes?,maxStderrBytes?})` 通过 spawn 无 shell 执行，默认 256/16 KiB，UTF-8 解码后字节计数，超限 reject OutputLimitError 并尝试 kill，退出码 0/1 正常；保留取消原因。`parseRipgrepOutput` 校验 match、相对路径、保留缩进，发现额外有效匹配才 truncated。CLI 已注册并更新 System Prompt。
 
 ## 最新验证
+
+2026-12-01：学习者本地 Playground 97/97（7 + 17 + 16 + 26 + 31）；真实 CLI 主要五场景通过，部分日志由 /history 重建，取消后恢复依据学习者报告。权限错误自主恢复、截断感知、跨文件搜索阅读；真实 ContextManager 日志 removedTurns=2，输入估算相邻迭代 25642 → 7186（不同输入，不是精确裁剪量）。正式新增 ripgrep.test.ts 与 search-code.test.ts 已提交 GitHub，尚未执行 Vitest、覆盖率和 tsc。
 
 2026-11-30：13 个测试文件、284/284 通过（新增 58），323ms；npx tsc --noEmit 通过（src 范围）。Playground 34/34（sleep 8、timeout 13、retry 13），退避实测 20/41/51/51ms；正式 Fake Timers 验证精确退避。旧测试 9 个失败均为 Signal 实参变化，适配后全过。覆盖率 Statements 91.64%、Branches 86.62%、Functions 93.33%、Lines 91.47%，含 helper；reliability 100/95.45/100/100，agent 97.14/92.3/100/97.01，session 96.77/100/85.71/96.77，llm 12/0/25/12；context-manager、token-estimator 四项 100%。
 
@@ -34,8 +38,10 @@
 - 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
-## 下一任务：Day 7
+## 下一任务：Day 8（完成回归后）
 
-Integrated Practice：先阅读 AGENTS.md、本交接、roadmap 和最新源码及测试。围绕第一周完整 Agent 能力设计可验证的端到端任务，整合上下文预算、工具安全、失败反馈及取消；优先复用已有模块，不提前引入 LangGraph。具体 Task 按教学节奏确定。Day 6 已结束，不追加当日任务。
+先在本地同步 GitHub main，确认未提交修改，执行 npm test、npm run test:coverage、npm run typecheck，提供实际结果并更新本快照。随后进入 Agent Orchestration，以 LangGraph 为主，按 roadmap 拟定逐日 Task。Day 7 不再新增功能。
 
-教学约定见 ../AGENTS.md；Day 6 历史见 learning/day06.md。
+新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。
+
+教学约定见 ../AGENTS.md；Day 7 历史见 learning/day07.md。
