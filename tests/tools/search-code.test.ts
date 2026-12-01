@@ -6,9 +6,9 @@ import { runRipgrep, OutputLimitError } from '../../src/utils/ripgrep';
 import { ToolRegistry } from '../../src/tools/registry';
 import { createWorkspace } from '../helpers/workspace';
 
-vi.mock('../../src/utils/ripgrep', () => ({
+vi.mock('../../src/utils/ripgrep', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../../src/utils/ripgrep')>(),
     runRipgrep: vi.fn(),
-    OutputLimitError: class OutputLimitError extends Error {},
 }));
 
 function match(text: string, line = 1, path = 'src/core/agent.ts') {
@@ -132,7 +132,7 @@ describe('searchCodeTool composition', () => {
         expect(runRipgrep).not.toHaveBeenCalled();
     });
     it('propagates process errors unchanged', async () => {
-        const error = new OutputLimitError('stdout exceeded budget');
+        const error = new OutputLimitError('stdout', 256 * 1024);
         vi.mocked(runRipgrep).mockRejectedValueOnce(error);
         await expect(searchCodeTool.execute({ query: 'x' })).rejects.toBe(error);
     });
