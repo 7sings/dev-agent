@@ -54,3 +54,7 @@
 Function Calling：模型表达工具调用意图；MCP：标准化外部能力接入；Skill：知识与流程复用；Plugin：组件打包、安装、启用与分发（各宿主规范不同）；Subagent：相对独立的上下文、工具权限和执行循环，用于可委派、可并行或需要隔离的任务。Explore Subagent 可降低主上下文膨胀，但不保证减少总 Token 成本。Plugin 与 Subagent 均尚未实现。
 
 下一阶段仍为 Day 8 Agent Orchestration。先处理上述关键问题并补齐本地验收，不追加新功能。
+
+## Review 后修复（已提交，待本地验证）
+
+经学习者授权：将 skill.md 重命名为 SKILL.md；发现与加载统一 trimStart，移除调试日志、元数据校验错误包含路径；CLI 扩大 try/finally 覆盖 MCP 初始化和后续 Skill/Session/CLI 初始化，并将单次 LLM 请求超时覆盖为 180000ms（Runtime 默认、重试及工具超时不变）。以上为静态修改，未重新执行本地测试。前文 P1 第 1/3/5 项为历史 Review 发现，已修改待回归；执行中取消透传和工具白名单仍待处理。
