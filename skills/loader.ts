@@ -45,10 +45,11 @@ export class SkillRegistry {
 
             const { data } = matter(raw.trimStart());
 
-            console.log('Skill path:', path);
-            console.log('Metadata:', data);
-            console.log('Raw preview:', JSON.stringify(raw.slice(0, 200)));
-            const metadata = metadataSchema.parse(data);
+            const parsed = metadataSchema.safeParse(data);
+            if (!parsed.success) {
+                throw new Error(`Invalid skill metadata in ${path}: ${parsed.error.message}`);
+            }
+            const metadata = parsed.data;
 
             if (metadata.name !== entry.name) {
                 throw new Error('Skill name mismatch');
@@ -80,6 +81,6 @@ export class SkillRegistry {
             'utf8'
         );
 
-        return matter(raw).content;
+        return matter(raw.trimStart()).content;
     }
 }
