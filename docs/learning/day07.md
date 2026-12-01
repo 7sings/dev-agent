@@ -33,10 +33,18 @@
 
 ## 正式测试与收尾
 
-新增 tests/utils/ripgrep.test.ts（Mock 子进程、事件竞态、输出限制、取消、UTF-8）及 tests/tools/search-code.test.ts（Schema、参数、解析、真实临时路径与 Mock rg 的组合测试）。已提交 GitHub，未在 AI 环境执行 Vitest、覆盖率或 tsc；等待学习者本地回归报告，不能将 Playground 结果算作正式测试结果。AGENTS.md 增加 Playground 单块可复制、独立断言、✅/❌、失败详情、汇总及严格 TS 兼容规范。
+新增 tests/utils/ripgrep.test.ts（Mock 子进程、事件竞态、输出限制、取消、UTF-8）及 tests/tools/search-code.test.ts（Schema、参数、解析、真实临时路径与 Mock rg 的组合测试）。已提交 GitHub；学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。 Playground 与正式测试分别统计。AGENTS.md 增加 Playground 单块可复制、独立断言、✅/❌、失败详情、汇总及严格 TS 兼容规范。
+
+| 模块 | Statements | Branches | Functions | Lines |
+|---|---:|---:|---:|---:|
+| All files | 93.27% | 89.05% | 94.52% | 93.15% |
+| search-code.ts | 100% | 100% | 100% | 100% |
+| ripgrep.ts | 98.14% | 96.55% | 100% | 98.14% |
+
+ripgrep 第 61 行未覆盖；无需刻意追求 100%。类型检查不包含 tests，覆盖率包含 helper。LLMClient 覆盖仍偏低（12/0/25/12）。
 
 ## 技术债
 
 先缓冲后解析，宽泛搜索可能在截断前超限；kill 是发送信号而非确认退出；解码后字节计数不保证任意原始字节精确；文件过滤并非生产沙箱；Playground 搜索噪声、缺少分页及按行读取、日志过长、完整历史增长。后续可研究流式解析、提前停止、检索质量及可观测性，不在 Day 7 追加功能。
 
-下一阶段 Day 8：Agent Orchestration（LangGraph），先完成本地正式回归及类型检查。
+下一阶段 Day 8：Agent Orchestration（LangGraph），本地正式回归及类型检查已通过，Day 7 结束。
