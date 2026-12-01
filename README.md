@@ -544,13 +544,13 @@ CLI
 | Day 4：Tool Schema 与 Zod | 完成 | [学习日记](docs/learning/day04.md) |
 | Day 5：Context Management | 完成 | [学习日记](docs/learning/day05.md) |
 | Day 6：Reliability | 完成 | [学习日记](docs/learning/day06.md) |
-| Day 7：Integrated Practice | 核心验收完成，正式回归待运行 | [学习日记](docs/learning/day07.md) |
+| Day 7：Integrated Practice | 完成 | [学习日记](docs/learning/day07.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
 更多信息：[完整学习路线](docs/roadmap.md) · [当前交接状态](docs/progress.md)。
 
-Day 7：学习者本地 Playground 97/97；真实 CLI 验证搜索定位、跨文件理解、截断感知、权限错误恢复和任务取消。上下文日志出现 removedTurns=2。新增正式测试已提交，尚未运行全量回归、覆盖率和类型检查。
+Day 7：学习者本地 Playground 97/97；真实 CLI 验证搜索定位、跨文件理解、截断感知、权限错误恢复和任务取消。上下文日志出现 removedTurns=2。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。
 
 ## 当前局限
 
