@@ -1,0 +1,19 @@
+{
+    "mcpServers": {
+        "project-info": {
+            "command": "npx",
+            "args": [
+                "tsx",
+                "src/mcp/project-server.ts"
+            ]
+        },
+        "filesystem": {
+            "command": "npx",
+            "args": [
+                "-y",
+                "@modelcontextprotocol/server-filesystem",
+                "./src"
+            ]
+        }
+    }
+}
