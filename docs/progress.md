@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-01。Day 1–6 已完成；Day 7 已完成开发与验收；下一阶段 Day 8。
+更新日期：2026-12-01。Day 1–6 已完成；Day 7 基础开发与验收已完成；MCP & Skills 加餐已实现，完整审查验收及关键修复待补；下一阶段仍为 Day 8。
 
 ## 最新架构与接口
 
@@ -21,7 +21,12 @@
 
 - `search_code`：字面量查询、默认 src、区分大小写、maxResults 默认 30（1–100）；resolveSafePath + stat 目录检查，iglob 扩展名白名单及敏感名排除，64 KiB 文件限制，不递归跟随符号链接。`runRipgrep(args, {signal?,maxStdoutBytes?,maxStderrBytes?})` 通过 spawn 无 shell 执行，默认 256/16 KiB，UTF-8 解码后字节计数，超限 reject OutputLimitError 并尝试 kill，退出码 0/1 正常；保留取消原因。`parseRipgrepOutput` 校验 match、相对路径、保留缩进，发现额外有效匹配才 truncated。CLI 已注册并更新 System Prompt。
 
+- MCP：`mcp.json` → McpManager.initialize(configPath, registry) → connectMcp(config) → stdio Client → registerMcpTools(client, registry, serverName)。项目自研 project-info 与第三方 filesystem 均接入；工具名 mcp_<serverName>_<toolName>。Adapter 转换 Schema、校验对象、转发 callTool 与 isError；当前只有预/后取消检查，无 SDK Signal 透传。Manager.close 使用 allSettled，忽略关闭失败；无注册回滚或热插拔。
+- Skills：`skills/loader.ts` 的 SkillRegistry.discover/list/load；启动时扫描项目 skills 一级目录，将 name/description 注入 System Prompt，load_skill 按需获取正文。用户级目录、动态注册、list_skills、Plugin、Subagent 只讨论未实现。
+
 ## 最新验证
+
+2026-12-01 加餐：学习者本地 MCP Playground 10/10（1666.26ms），Case 6 由 src 改为 . 后通过；预取消及关闭接口不证明执行中取消和子进程退出。真实 CLI 4/5 完成：自主 MCP 选择、第三方查询、MCP/本地工具协作、权限错误恢复（实际访问 / 而非项目根）；第 5 场景自动 load_skill、源码读取与 MCP 调用成功推进，第 4 轮估算输入 14390，LLM 60s 超时，最终 P0/P1/P2 报告未验证。最新提交仍为默认 60s；建议入口设置 180s 后复测。未重跑正式回归、类型检查或覆盖率；以下 351/351 是加餐前快照。
 
 2026-12-01：学习者本地 Playground 97/97（7 + 17 + 16 + 26 + 31）；真实 CLI 主要五场景通过，部分日志由 /history 重建，取消后恢复依据学习者报告。权限错误自主恢复、截断感知、跨文件搜索阅读；真实 ContextManager 日志 removedTurns=2，输入估算相邻迭代 25642 → 7186（不同输入，不是精确裁剪量）。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。 search-code 四项均 100%；ripgrep 98.14/96.55/100/98.14（未覆盖第 61 行）。
 
@@ -30,6 +35,10 @@
 真实 DeepSeek CLI：时间查询 2 轮/1 工具（348、533）；分析 src/core 第 3 轮请求阶段取消（此前目录 + 5 文件，611、819、7804）；/history 仅保留首次成功对话；取消后时间查询 2 轮/1 工具（592、726）；空闲退出正常。removedTurns 均 0，当日真实裁剪未触发（Day 7 已触发）。Mock 验证重试、超时、退避取消、工具中取消及不重放已执行工具。未单独实测 Ctrl+D、真实超时及真实重试；客户端取消不代表远端停止推理/计费。
 
 ## 未确认事项与技术债
+
+- 加餐 Review：Git 文件 `skills/frontend-review/skill.md` 与 Loader 所需 `SKILL.md` 大小写不一致；发现 trimStart 与加载 raw 不一致。先修复跨平台启动及解析一致性，删除 Skill 调试日志。
+- MCP 初始化完成后 Skill 等初始化失败可绕过 main 的 finally；Adapter 未透传请求取消，Manager 无注册回滚、重复初始化及关闭失败处理；第三方工具全量暴露（可能写入），不继承 SafePath；增加工具白名单、固定可信依赖版本。分页、名称约束、输出预算待补。
+- 本次只更新文档，未修改业务源码或 Skill 文件名。具体问题及建议见 [Day 7 Bonus](learning/day07-bonus.md)。
 
 - 本地未提交状态不可见；收尾后需 git pull 与 git status --short 确认。
 - Token 估算存在误差；32K 是本地预算非模型规格，输出预留尚未绑定 API 参数；当前任务超限直接失败，无压缩或工具结果摘要。
@@ -40,7 +49,7 @@
 
 ## 下一任务：Day 8
 
-本地正式回归及类型检查已通过；文档提交后仍需同步并确认 git status --short。进入 Agent Orchestration，以 LangGraph 为主，按 roadmap 拟定逐日 Task。Day 7 不再新增功能。
+先同步文档并确认 git status --short，处理加餐关键 Review 项，复测 Code Review、退出、npm run typecheck、npm test。基础 Day 7 回归已通过，但加餐后尚未重跑。然后进入 Agent Orchestration，以 LangGraph 为主，按 roadmap 拟定逐日 Task；不追加新功能。
 
 新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。
 
