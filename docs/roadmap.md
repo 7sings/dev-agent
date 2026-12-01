@@ -12,7 +12,7 @@
 | 4 | Tool Schema & Zod | 运行时参数校验、类型推导、工具定义复用 | 完成 |
 | 5 | Context Management | Token 预算、滑动窗口及上下文管理 | 完成 |
 | 6 | Reliability | 超时、取消、重试及可靠性边界 | 完成 |
-| 7 | Integrated Practice | ripgrep 代码搜索、整合第一周能力、真实 Agent 验收 | 核心完成，正式回归待运行 |
+| 7 | Integrated Practice | ripgrep 代码搜索、整合第一周能力、真实 Agent 验收 | 完成 |
 
 ## 第二周：Agent Orchestration（Day 8–14）
 
