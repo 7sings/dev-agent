@@ -14,6 +14,8 @@
 | 6 | Reliability | 超时、取消、重试及可靠性边界 | 完成 |
 | 7 | Integrated Practice | ripgrep 代码搜索、整合第一周能力、真实 Agent 验收 | 完成 |
 
+**Day 7 Bonus（2026-12-01）**：提前实践 MCP stdio Server/Client、配置驱动接入、Tool Adapter、Skill 元数据与按需加载；基础实现完成，完整 Code Review 验收及关键修复待补。不占用新的课程编号。第三周仍保留 MCP/Skills 的深入工程化内容（权限、取消、动态发现及扩展），Plugin/Subagent 作为候选进阶主题，不视为已实现。
+
 ## 第二周：Agent Orchestration（Day 8–14）
 
 以 LangGraph 为主，学习状态管理、工作流、条件路由、Checkpoint、恢复与 Human-in-the-loop。具体逐日安排在进入本阶段时确定。
