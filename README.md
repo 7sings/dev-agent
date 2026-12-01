@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 6 / 28**
+**当前进度：Day 7 / 28**
 
 ## 功能
 
@@ -27,6 +27,7 @@
 - [x] 独立 AgentRuntime 与执行统计
 - [x] 结构化工具执行结果与错误反馈
 - [x] 目录探索、文件读取与基础访问控制
+- [x] ripgrep 字面量代码搜索、全局结果截断及子进程输出预算
 - [x] 结构化模型响应
 - [x] 会话状态一致性管理
 - [x] 分层异常处理
@@ -67,6 +68,7 @@
 | AsyncGenerator | 流式数据传递 |
 | JSON Schema | 工具参数描述 |
 | Zod 4 | 参数校验、类型推导与 JSON Schema 生成 |
+| ripgrep | 本地字面量代码搜索 |
 | Vitest | 自动化单元测试 |
 | V8 Coverage | 测试覆盖率统计 |
 
@@ -87,10 +89,12 @@ dev-agent/
 │   │   ├── define-tool.ts
 │   │   ├── get-current-time.ts
 │   │   ├── list-directory.ts
-│   │   └── read-file.ts
+│   │   ├── read-file.ts
+│   │   └── search-code.ts
 │   ├── utils/
 │   │   ├── reliability.ts
-│   │   └── safe-path.ts
+│   │   ├── safe-path.ts
+│   │   └── ripgrep.ts
 │   ├── playground/
 │   │   ├── function-calling.ts
 │   │   ├── zod.ts
@@ -110,10 +114,12 @@ dev-agent/
 │   │   ├── registry.test.ts
 │   │   ├── get-current-time.test.ts
 │   │   ├── list-directory.test.ts
-│   │   └── read-file.test.ts
+│   │   ├── read-file.test.ts
+│   │   └── search-code.test.ts
 │   ├── utils/
 │   │   ├── reliability.test.ts
-│   │   └── safe-path.test.ts
+│   │   ├── safe-path.test.ts
+│   │   └── ripgrep.test.ts
 │   └── helpers/
 │       └── workspace.ts
 ├── docs/
@@ -125,7 +131,8 @@ dev-agent/
 │       ├── day03.md
 │       ├── day04.md
 │       ├── day05.md
-│       └── day06.md
+│       ├── day06.md
+│       └── day07.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -271,6 +278,9 @@ sequenceDiagram
 
 ```bash
 npm install
+# macOS：代码搜索依赖 rg 可执行文件
+brew install ripgrep
+rg --version
 ```
 
 ### 2. 配置环境变量
@@ -330,6 +340,7 @@ npx tsc --noEmit
 | get_current_time | 获取指定时区的当前时间 |
 | list_directory | 查看 src 内的目录结构 |
 | read_file | 读取 src 内允许的 UTF-8 文本文件 |
+| search_code | 在 src 及子目录搜索字面量文本，返回路径、行号、代码与截断标记 |
 
 示例参数：
 
@@ -533,19 +544,22 @@ CLI
 | Day 4：Tool Schema 与 Zod | 完成 | [学习日记](docs/learning/day04.md) |
 | Day 5：Context Management | 完成 | [学习日记](docs/learning/day05.md) |
 | Day 6：Reliability | 完成 | [学习日记](docs/learning/day06.md) |
-| Day 7：Integrated Practice | 下一步 | [课程路线](docs/roadmap.md) |
+| Day 7：Integrated Practice | 核心验收完成，正式回归待运行 | [学习日记](docs/learning/day07.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
 更多信息：[完整学习路线](docs/roadmap.md) · [当前交接状态](docs/progress.md)。
 
+Day 7：学习者本地 Playground 97/97；真实 CLI 验证搜索定位、跨文件理解、截断感知、权限错误恢复和任务取消。上下文日志出现 removedTurns=2。新增正式测试已提交，尚未运行全量回归、覆盖率和类型检查。
+
 ## 当前局限
 
 - Agent Loop 使用非流式模型请求，工具串行执行。
+- 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 尚无按行读取。
 - 尚未实现 Streaming Function Calling。
 - 自定义 Zod refine 约束不一定能导出至 JSON Schema；当前工厂采用同步解析，尚不支持异步校验。模型对工具权限的理解仍可能有误。
 - 已有基础文件访问控制、单次工具超时与取消，尚无生产级权限沙箱；非协作任务可能在超时后继续运行。
-- 工具错误反馈已实现，真实模型的可修复错误自主恢复仍需验证。
+- 工具错误反馈已实现，Day 7 真实模型已验证路径权限错误后的自主恢复。
 - 会话历史存储于内存中，暂不支持持久化。
 - 当前会话管理以串行请求为前提，尚未实现并发控制。
 - 已有启发式输入预算与滑动窗口；估算不是模型真实 Token 上界，未限制 API 输出长度，尚无上下文压缩或当前长任务降级策略。
@@ -553,7 +567,7 @@ Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分�
 - 无法回滚已执行工具产生的外部副作用；无幂等性保障、整体 Deadline、Jitter 或 Retry-After 处理；429 尚未区分额度耗尽。
 - 自研可靠性策略仅接入 Agent 工具对话路径；客户端取消不证明远端推理或计费停止，Ctrl+D 等边界未单独实测。
 - LLMClient 测试覆盖仍偏低；源码类型检查不包含 tests，覆盖率统计包含 helper。
-- 尚未实现模型输出自动验证；真实 CLI 尚未触发历史裁剪，普通及流式链路由 Mock 测试验证。
+- 尚未实现模型输出自动验证；Day 7 真实 CLI 已触发历史裁剪，普通及流式链路由 Mock 测试验证。
 
 ## 项目目标
 
