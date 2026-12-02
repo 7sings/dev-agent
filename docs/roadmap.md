@@ -18,7 +18,17 @@
 
 ## 第二周：Agent Orchestration（Day 8–14）
 
-以 LangGraph 为主，学习状态管理、工作流、条件路由、Checkpoint、恢复与 Human-in-the-loop。具体逐日安排在进入本阶段时确定。
+以 LangGraph 为主，按以下逐日路线推进；后续根据实践调整。
+
+| 天数 | 主题 | 目标 | 状态 |
+|---|---|---|---|
+| 8 | LangGraph Fundamentals | State、Node、Edge、Reducer、Superstep、并行与 Streaming | 学习完成，部分测试待确认 |
+| 9 | Conditional Routing | 条件边、动态分支、循环及终止条件 | 下一课 |
+| 10 | Graph-based Agent | 图式 Agent Loop 与模型/工具节点 | 待开始 |
+| 11 | Persistence & Checkpoint | 持久化、thread、断点恢复 | 待开始 |
+| 12 | Human-in-the-loop | 中断、审批、恢复 | 待开始 |
+| 13 | Subgraph & Subagent | 子图与多 Agent 协作 | 待开始 |
+| 14 | Integrated Practice | 整合、测试与复盘 | 待开始 |
 
 ## 第三周：Agent Capabilities（Day 15–21）
 
