@@ -32,11 +32,13 @@
 
 ## 最新验证
 
-2026-12-02 学习者本地报告：Parallel 9/9（7086.48ms），Streaming 9/9（927.32ms），15 个 Vitest 文件 351/351（406ms），npm run typecheck 通过。Basic/Reducer 11 个已提交，运行结果未确认；旧 6 个基础测试注释保留。真实并行演示 1024.48ms（两个 1000ms 延迟），移除 Reducer 触发 INVALID_CONCURRENT_GRAPH_UPDATE；多模式实际输出 5 custom / 4 updates / 4 values，最终计数 4。远程源码提交 0968b11 已评审；收尾仅清理未消费的 Stream，未重跑测试或覆盖率。
+2026-12-02 MCP & Skills 补充验收（提交 3918603）：新增 6 个 Vitest 文件、84 个用例，专项 84/84（209ms），完整回归 21 文件、435/435（491ms）。V8 总覆盖率 Statements 94.25%、Branches 90.09%、Functions 95.45%、Lines 94.16%（含 tests/helpers）；client、adapter、manager、project-server、loader、load-skill 四项均 100%。首次运行 83/84，project-server 注册 Mock 在测试阶段调用记录为空；改为模块初始化时保存注册快照后全过。仅 Mock 与临时文件系统测试，不证明真实 RPC 中断、子进程退出、权限安全或完整 Skill 审查。新增测试后未收到新的 typecheck 结果。
+
+2026-12-02 学习者本地报告：Parallel 9/9（7086.48ms），Streaming 9/9（927.32ms），15 个 Vitest 文件 351/351（406ms），npm run typecheck 通过。Basic/Reducer 11 个已提交，运行结果未确认；旧 6 个基础测试注释保留。真实并行演示 1024.48ms（两个 1000ms 延迟），移除 Reducer 触发 INVALID_CONCURRENT_GRAPH_UPDATE；多模式实际输出 5 custom / 4 updates / 4 values，最终计数 4。远程源码提交 0968b11 已评审；收尾仅清理未消费的 Stream；上述数据是清理前 Playground 报告，随后已运行正式回归与覆盖率，但未确认 Streaming 重跑。
 
 Day 7 Bonus 修复后 MCP Playground 10/10（17576.46ms），完整审查及退出边界未确认。
 
-2026-12-01 加餐：学习者本地 MCP Playground 10/10（1666.26ms），Case 6 由 src 改为 . 后通过；预取消及关闭接口不证明执行中取消和子进程退出。真实 CLI 4/5 完成：自主 MCP 选择、第三方查询、MCP/本地工具协作、权限错误恢复（实际访问 / 而非项目根）；第 5 场景自动 load_skill、源码读取与 MCP 调用成功推进，第 4 轮估算输入 14390，LLM 60s 超时，最终 P0/P1/P2 报告未验证。CLI 已覆盖为 180s，待复测；Runtime 默认仍为 60s。该段为加餐当时的历史记录；Day 8 已重新运行正式回归与类型检查，覆盖率未更新。
+2026-12-01 加餐：学习者本地 MCP Playground 10/10（1666.26ms），Case 6 由 src 改为 . 后通过；预取消及关闭接口不证明执行中取消和子进程退出。真实 CLI 4/5 完成：自主 MCP 选择、第三方查询、MCP/本地工具协作、权限错误恢复（实际访问 / 而非项目根）；第 5 场景自动 load_skill、源码读取与 MCP 调用成功推进，第 4 轮估算输入 14390，LLM 60s 超时，最终 P0/P1/P2 报告未验证。CLI 已覆盖为 180s，待复测；Runtime 默认仍为 60s。该段为加餐当时的历史记录；Day 8 已重新运行正式回归与类型检查，随后补充测试及更新覆盖率。
 
 2026-12-01：学习者本地 Playground 97/97（7 + 17 + 16 + 26 + 31）；真实 CLI 主要五场景通过，部分日志由 /history 重建，取消后恢复依据学习者报告。权限错误自主恢复、截断感知、跨文件搜索阅读；真实 ContextManager 日志 removedTurns=2，输入估算相邻迭代 25642 → 7186（不同输入，不是精确裁剪量）。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。 search-code 四项均 100%；ripgrep 98.14/96.55/100/98.14（未覆盖第 61 行）。
 
@@ -46,9 +48,9 @@ Day 7 Bonus 修复后 MCP Playground 10/10（17576.46ms），完整审查及退�
 
 ## 未确认事项与技术债
 
-- 加餐 Review 已修复：Git 文件统一为 `SKILL.md`；发现与加载统一 trimStart，删除调试日志并增加带路径的元数据错误提示。待本地回归。
+- 加餐 Review 已修复：Git 文件统一为 `SKILL.md`；发现与加载统一 trimStart，删除调试日志并增加带路径的元数据错误提示。Skill Loader 单元测试已通过；完整 Skill 审查仍待复测。
 - CLI 已扩大 try/finally，覆盖 MCP 与 Skill 初始化；Adapter 未透传请求取消，Manager 无注册回滚、重复初始化及关闭失败处理；第三方工具全量暴露（可能写入），不继承 SafePath；增加工具白名单、固定可信依赖版本。分页、名称约束、输出预算待补。
-- 本次经学习者授权提交上述修复；未重跑本地测试。具体问题及建议见 [Day 7 Bonus](learning/day07-bonus.md)。
+- 上述修复已提交；Day 8 已补充正式回归与专项单元测试。具体问题及建议见 [Day 7 Bonus](learning/day07-bonus.md)。
 
 - 本地未提交状态不可见；收尾后需 git pull 与 git status --short 确认。
 - Token 估算存在误差；32K 是本地预算非模型规格，输出预留尚未绑定 API 参数；当前任务超限直接失败，无压缩或工具结果摘要。
