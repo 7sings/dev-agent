@@ -58,3 +58,7 @@ Function Calling：模型表达工具调用意图；MCP：标准化外部能力�
 ## Review 后修复（已提交，待本地验证）
 
 经学习者授权：将 skill.md 重命名为 SKILL.md；发现与加载统一 trimStart，移除调试日志、元数据校验错误包含路径；CLI 扩大 try/finally 覆盖 MCP 初始化和后续 Skill/Session/CLI 初始化，并将单次 LLM 请求超时覆盖为 180000ms（Runtime 默认、重试及工具超时不变）。以上为静态修改，未重新执行本地测试。前文 P1 第 1/3/5 项为历史 Review 发现，已修改待回归；执行中取消透传和工具白名单仍待处理。
+
+## 2026-12-02 后续补充验收
+
+2026-12-02 MCP & Skills 补充验收（提交 3918603）：新增 6 个 Vitest 文件、84 个用例，专项 84/84（209ms），完整回归 21 文件、435/435（491ms）。V8 总覆盖率 Statements 94.25%、Branches 90.09%、Functions 95.45%、Lines 94.16%（含 tests/helpers）；client、adapter、manager、project-server、loader、load-skill 四项均 100%。首次运行 83/84，project-server 注册 Mock 在测试阶段调用记录为空；改为模块初始化时保存注册快照后全过。仅 Mock 与临时文件系统测试，不证明真实 RPC 中断、子进程退出、权限安全或完整 Skill 审查。新增测试后未收到新的 typecheck 结果。
