@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-01。Day 1–6 已完成；Day 7 基础开发与验收已完成；MCP & Skills 加餐已实现，完整审查验收及关键修复待补；下一阶段仍为 Day 8。
+更新日期：2026-12-02。Day 1–8 学习完成；Day 8 独立 LangGraph Playground 已实现，Parallel/Streaming 验收通过，Basic/Reducer 运行结果待确认；下一课 Day 9。Day 7 Bonus 完整 Skill 审查仍待复测。
 
 ## 最新架构与接口
 
@@ -24,9 +24,19 @@
 - MCP：`mcp.json` → McpManager.initialize(configPath, registry) → connectMcp(config) → stdio Client → registerMcpTools(client, registry, serverName)。项目自研 project-info 与第三方 filesystem 均接入；工具名 mcp_<serverName>_<toolName>。Adapter 转换 Schema、校验对象、转发 callTool 与 isError；当前只有预/后取消检查，无 SDK Signal 透传。Manager.close 使用 allSettled，忽略关闭失败；无注册回滚或热插拔。
 - Skills：`skills/loader.ts` 的 SkillRegistry.discover/list/load；启动时扫描项目 skills 一级目录，将 name/description 注入 System Prompt，load_skill 按需获取正文。用户级目录、动态注册、list_skills、Plugin、Subagent 只讨论未实现。
 
+## Day 8 新增架构
+
+- `src/playground/langgraph-basic.ts`：StateSchema + Zod，normalize → analyze → summarize；普通字段覆盖，logs 数组拼接，executedNodes 数字累加（ReducedValue）；节点只返回局部更新，校验上游可选字段。
+- `langgraph-parallel.ts`：normalize 分发 countCharacters/countWords，数组形式 addEdge 汇聚 summarize；同一 Superstep 读同阶段状态，更新由 Channel/Reducer 合并。LastValue 多写入抛 InvalidUpdateError。
+- `langgraph-stream.ts`：graph.stream 的 updates / values / custom 及多模式元组；ProgressEvent + config.writer?.()；模拟延迟 20ms，进度 0/25/50/75/100。事件通知、状态提交与最终成功分离。三例均独立于原 AgentRuntime，无真实 LLM 调用。
+
 ## 最新验证
 
-2026-12-01 加餐：学习者本地 MCP Playground 10/10（1666.26ms），Case 6 由 src 改为 . 后通过；预取消及关闭接口不证明执行中取消和子进程退出。真实 CLI 4/5 完成：自主 MCP 选择、第三方查询、MCP/本地工具协作、权限错误恢复（实际访问 / 而非项目根）；第 5 场景自动 load_skill、源码读取与 MCP 调用成功推进，第 4 轮估算输入 14390，LLM 60s 超时，最终 P0/P1/P2 报告未验证。CLI 已覆盖为 180s，待复测；Runtime 默认仍为 60s。未重跑正式回归、类型检查或覆盖率；以下 351/351 是加餐前快照。
+2026-12-02 学习者本地报告：Parallel 9/9（7086.48ms），Streaming 9/9（927.32ms），15 个 Vitest 文件 351/351（406ms），npm run typecheck 通过。Basic/Reducer 11 个已提交，运行结果未确认；旧 6 个基础测试注释保留。真实并行演示 1024.48ms（两个 1000ms 延迟），移除 Reducer 触发 INVALID_CONCURRENT_GRAPH_UPDATE；多模式实际输出 5 custom / 4 updates / 4 values，最终计数 4。远程源码提交 0968b11 已评审；收尾仅清理未消费的 Stream，未重跑测试或覆盖率。
+
+Day 7 Bonus 修复后 MCP Playground 10/10（17576.46ms），完整审查及退出边界未确认。
+
+2026-12-01 加餐：学习者本地 MCP Playground 10/10（1666.26ms），Case 6 由 src 改为 . 后通过；预取消及关闭接口不证明执行中取消和子进程退出。真实 CLI 4/5 完成：自主 MCP 选择、第三方查询、MCP/本地工具协作、权限错误恢复（实际访问 / 而非项目根）；第 5 场景自动 load_skill、源码读取与 MCP 调用成功推进，第 4 轮估算输入 14390，LLM 60s 超时，最终 P0/P1/P2 报告未验证。CLI 已覆盖为 180s，待复测；Runtime 默认仍为 60s。该段为加餐当时的历史记录；Day 8 已重新运行正式回归与类型检查，覆盖率未更新。
 
 2026-12-01：学习者本地 Playground 97/97（7 + 17 + 16 + 26 + 31）；真实 CLI 主要五场景通过，部分日志由 /history 重建，取消后恢复依据学习者报告。权限错误自主恢复、截断感知、跨文件搜索阅读；真实 ContextManager 日志 removedTurns=2，输入估算相邻迭代 25642 → 7186（不同输入，不是精确裁剪量）。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。 search-code 四项均 100%；ripgrep 98.14/96.55/100/98.14（未覆盖第 61 行）。
 
@@ -47,10 +57,10 @@
 - 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
-## 下一任务：Day 8
+## 下一任务：Day 9
 
-先同步文档并确认 git status --short，确认已提交修复，后续处理 MCP 取消透传及工具白名单，复测 Code Review、退出、npm run typecheck、npm test。基础 Day 7 回归已通过，但加餐后尚未重跑。然后进入 Agent Orchestration，以 LangGraph 为主，按 roadmap 拟定逐日 Task；不追加新功能。
+先 git pull、git status --short 确认收尾提交；可补跑 Basic/Reducer 测试及清理后的 Streaming 测试。学习 Conditional Routing：先用无 LLM 的小图实现条件边、动态分支、循环与明确终止条件；一次推进一个 Task，由学习者实现核心逻辑。暂不重构三个 Playground，不替换现有 AgentRuntime。MCP 权限/取消与完整 Skill 审查仍为后续技术债。
 
 新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。
 
-教学约定见 ../AGENTS.md；Day 7 历史见 learning/day07.md。
+教学约定见 ../AGENTS.md；Day 7 历史见 learning/day07.md；Day 8 见 learning/day08.md。
