@@ -69,3 +69,9 @@ Parallel 验证业务结果、计数、日志、汇聚顺序、空输入、初�
 ## 下一课
 
 Day 9：Conditional Routing。先用无 LLM 的小图学习条件边、动态分支、循环及终止控制，再在 Day 10 学习 Graph-based Agent。保持一次一个 Task 的教学节奏。
+
+## 当日补充：MCP & Skills 正式单元测试
+
+2026-12-02 MCP & Skills 补充验收（提交 3918603）：新增 6 个 Vitest 文件、84 个用例，专项 84/84（209ms），完整回归 21 文件、435/435（491ms）。V8 总覆盖率 Statements 94.25%、Branches 90.09%、Functions 95.45%、Lines 94.16%（含 tests/helpers）；client、adapter、manager、project-server、loader、load-skill 四项均 100%。首次运行 83/84，project-server 注册 Mock 在测试阶段调用记录为空；改为模块初始化时保存注册快照后全过。仅 Mock 与临时文件系统测试，不证明真实 RPC 中断、子进程退出、权限安全或完整 Skill 审查。新增测试后未收到新的 typecheck 结果。
+
+后续优先补充 LLMClient 的 SDK Mock、响应校验、流式结束和异常传播测试；不为覆盖率数字继续添加重复用例。Day 9 路线不变。
