@@ -25,7 +25,9 @@ vi.mock('node:fs/promises', () => ({ readFile: vi.fn() }));
 // No real stdio transport or subprocess is started.
 import '../../src/mcp/project-server';
 
-const registration = mocks.registerTool.mock.calls[0];
+// Capture registration at module evaluation, before Vitest can reset mock history.
+const registrations = [...mocks.registerTool.mock.calls];
+const registration = registrations[0];
 if (!registration) throw new Error('project tool was not registered');
 const [name, options, handler] = registration;
 const read = vi.mocked(readFile);
@@ -45,7 +47,7 @@ function expected(value: unknown) {
 
 describe('project-info MCP server', () => {
     it('registers the project info tool and its supported sections', () => {
-        expect(mocks.registerTool).toHaveBeenCalledTimes(1);
+        expect(registrations).toHaveLength(1);
         expect(name).toBe('get_project_info');
         for (const section of ['basic', 'dependencies', 'scripts']) {
             expect(options.inputSchema.safeParse({ section }).success).toBe(true);
