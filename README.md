@@ -137,7 +137,15 @@ dev-agent/
 │   │   ├── get-current-time.test.ts
 │   │   ├── list-directory.test.ts
 │   │   ├── read-file.test.ts
-│   │   └── search-code.test.ts
+│   │   ├── search-code.test.ts
+│   │   └── load-skill.test.ts
+│   ├── mcp/
+│   │   ├── client.test.ts
+│   │   ├── adapter.test.ts
+│   │   ├── manager.test.ts
+│   │   └── project-server.test.ts
+│   ├── skills/
+│   │   └── loader.test.ts
 │   ├── utils/
 │   │   ├── reliability.test.ts
 │   │   ├── safe-path.test.ts
@@ -471,13 +479,13 @@ npm run test:coverage
 
 ### 测试结果
 
-Day 8 本地报告（2026-12-02）：15 个测试文件、351/351 通过（406ms），npm run typecheck 通过。Parallel 9/9（7086.48ms），Streaming 9/9（927.32ms）；Basic/Reducer 11 个用例已提交，运行结果未确认，旧 6 个基础用例已注释。收尾清理后未重新运行。
+Day 8 本地报告（2026-12-02）：完整回归 21 个测试文件、435/435（491ms）；新增 MCP & Skills 专项 84/84（209ms）。此前 Day 8 npm run typecheck 通过；新增测试后未收到新的类型检查结果。Parallel 9/9（7086.48ms）、Streaming 9/9（927.32ms）为收尾清理前报告；Basic/Reducer 11 个用例已提交，运行结果未确认，旧 6 个基础用例已注释。
 
-### 覆盖率报告（历史快照，非 Day 8）
+### 覆盖率报告（2026-12-02）
 
 | 模块 | Statements | Branches | Functions | Lines |
 |---|---:|---:|---:|---:|
-| All files | 91.64% | 86.62% | 93.33% | 91.47% |
+| All files | 94.25% | 90.09% | 95.45% | 94.16% |
 | agent.ts | 97.14% | 92.3% | 100% | 97.01% |
 | context-manager.ts | 100% | 100% | 100% | 100% |
 | token-estimator.ts | 100% | 100% | 100% | 100% |
@@ -488,8 +496,16 @@ Day 8 本地报告（2026-12-02）：15 个测试文件、351/351 通过（406ms
 | define-tool.ts | 100% | 100% | 100% | 100% |
 | list-directory.ts | 100% | 50% | 100% | 100% |
 | read-file.ts | 88% | 76.92% | 100% | 88% |
+| search-code.ts | 100% | 100% | 100% | 100% |
 | safe-path.ts | 100% | 100% | 100% | 100% |
 | reliability.ts | 100% | 95.45% | 100% | 100% |
+| ripgrep.ts | 98.14% | 96.55% | 100% | 98.14% |
+| mcp/client.ts | 100% | 100% | 100% | 100% |
+| mcp/adapter.ts | 100% | 100% | 100% | 100% |
+| mcp/manager.ts | 100% | 100% | 100% | 100% |
+| mcp/project-server.ts | 100% | 100% | 100% | 100% |
+| skills/loader.ts | 100% | 100% | 100% | 100% |
+| load-skill.ts | 100% | 100% | 100% | 100% |
 
 整体报告包含测试辅助模块 `workspace.ts`。覆盖率不是正确性或安全性的证明。
 
@@ -617,7 +633,7 @@ Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分�
 
 Day 7：学习者本地 Playground 97/97；真实 CLI 验证搜索定位、跨文件理解、截断感知、权限错误恢复和任务取消。上下文日志出现 removedTurns=2。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。
 
-Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4 个场景完成，Skill 自动激活后第 4 轮 LLM 请求 60s 超时，完整审查报告未验证。修复后 MCP Playground 10/10（17576.46ms）；完整 Skill 审查仍待复测。Day 8 已重新运行正式回归与类型检查。
+Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4 个场景完成，Skill 自动激活后第 4 轮 LLM 请求 60s 超时，完整审查报告未验证。修复后 MCP Playground 10/10（17576.46ms）；完整 Skill 审查仍待复测。Day 8 已重新运行正式回归与类型检查，并补充 84 个 MCP & Skills 单元测试；完整 Skill 审查仍待复测。
 
 ## 当前局限
 
@@ -625,7 +641,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 - MCP Adapter 未向 callTool 透传 Signal；仅有调用前后检查。CLI 已将初始化纳入 MCP 关闭保护；关闭结果未检查，部分注册未回滚。
 - MCP 工具无白名单、最终名称约束及分页；全量工具 Schema 占用上下文。第三方包未锁定版本，MCP 并非安全沙箱。
-- Skill 文件名与 trimStart 策略已统一，待本地回归；外部 Skill 仍需明确授权。当前只有启动时目录发现。
+- Skill 文件名与 trimStart 策略已统一，单元测试已覆盖；外部 Skill 仍需明确授权。当前只有启动时目录发现。
 
 - Agent Loop 使用非流式模型请求，工具串行执行。
 - 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 尚无按行读取。
