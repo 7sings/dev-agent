@@ -167,29 +167,6 @@ const graph = new StateGraph(WorkflowState).addNode('normalize', normalize)
 
 const start = performance.now();
 
-const stream = await graph.stream(
-    {
-        input: 'Hello World',
-    },
-    {
-        streamMode: [
-            'custom',
-            'updates',
-            'values',
-        ],
-    }
-);
-
-// for await (const [mode, chunk] of stream) {
-//     const elapsed = performance.now() - start;
-
-//     console.log(
-//         `[${elapsed.toFixed(2)}ms] [${mode}]`,
-//         JSON.stringify(chunk, null, 2)
-//     );
-// }
-
-
 let passed = 0;
 let failed = 0;
 
