@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 7 / 28（含 MCP & Skills 加餐；基础接入已实现，完整 Code Review 验收待补）**
+**当前进度：Day 8 / 28（LangGraph 基础学习完成；独立 Playground，尚未替换 AgentRuntime）**
 
 ## 功能
 
@@ -36,6 +36,7 @@
 - [x] CLI Ctrl+C 取消当前任务、取消后继续交互
 - [x] MCP stdio Server / Client、JSON 配置驱动的多 Server 接入与 Tool Adapter
 - [x] Skills 启动时目录发现、元数据注入与正文按需加载
+- [x] LangGraph 基础工作流、Reducer、并行与三种 Streaming Mode（Playground）
 - [x] Vitest 自动化单元测试
 - [x] V8 测试覆盖率统计
 
@@ -46,7 +47,7 @@
 - [ ] 真实 Tokenizer / Usage 校准与输出长度限制
 - [ ] Context Compaction
 - [ ] 会话持久化
-- [ ] LangGraph 工作流编排
+- [ ] LangGraph 条件路由与 AgentRuntime 集成
 - [ ] Checkpoint 与任务恢复
 - [ ] Human-in-the-loop
 - [ ] MCP 权限白名单、取消透传、分页与生命周期加固
@@ -74,6 +75,7 @@
 | ripgrep | 本地字面量代码搜索 |
 | MCP SDK | stdio 协议、Server / Client 与工具发现 |
 | gray-matter | Skill Markdown Frontmatter 解析 |
+| LangGraph | 状态图、任务编排与流式事件（Playground） |
 | Vitest | 自动化单元测试 |
 | V8 Coverage | 测试覆盖率统计 |
 
@@ -110,7 +112,10 @@ dev-agent/
 │   │   ├── function-calling.ts
 │   │   ├── zod.ts
 │   │   ├── reliability.ts
-│   │   └── mcp-manager.ts
+│   │   ├── mcp-manager.ts
+│   │   ├── langgraph-basic.ts
+│   │   ├── langgraph-parallel.ts
+│   │   └── langgraph-stream.ts
 │   ├── types.ts
 │   └── index.ts
 ├── skills/
@@ -149,7 +154,9 @@ dev-agent/
 │       ├── day04.md
 │       ├── day05.md
 │       ├── day06.md
-│       └── day07.md
+│       ├── day07.md
+│       ├── day07-bonus.md
+│       └── day08.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -360,7 +367,17 @@ npx tsx src/playground/mcp-manager.ts
 
 通过真实 stdio Server 验证配置、发现、Schema 适配、调用、非法参数、预取消及关闭接口。需要 Node/npm 与可用的第三方 MCP 包；不调用 LLM。
 
-### 6. 类型检查
+### 6. LangGraph 基础实验
+
+```bash
+npx tsx src/playground/langgraph-basic.ts
+npx tsx src/playground/langgraph-parallel.ts
+npx tsx src/playground/langgraph-stream.ts
+```
+
+独立文本处理工作流，不调用 LLM。验证局部状态更新、Reducer、Fan-out / Fan-in、Superstep 冲突及 updates / values / custom 事件。
+
+### 7. 类型检查
 
 ```bash
 npx tsc --noEmit
@@ -454,9 +471,9 @@ npm run test:coverage
 
 ### 测试结果
 
-Day 5 本地测试快照（2026-11-30）：13 个测试文件、284 个测试全部通过，耗时 323ms；`npx tsc --noEmit` 通过（仅 src）。新增 58 个可靠性专项用例，适配 9 个旧失败用例的调用协议断言；源码 ded2072，测试 f17c546。
+Day 8 本地报告（2026-12-02）：15 个测试文件、351/351 通过（406ms），npm run typecheck 通过。Parallel 9/9（7086.48ms），Streaming 9/9（927.32ms）；Basic/Reducer 11 个用例已提交，运行结果未确认，旧 6 个基础用例已注释。收尾清理后未重新运行。
 
-### 覆盖率报告
+### 覆盖率报告（历史快照，非 Day 8）
 
 | 模块 | Statements | Branches | Functions | Lines |
 |---|---:|---:|---:|---:|
@@ -592,6 +609,7 @@ CLI
 | Day 6：Reliability | 完成 | [学习日记](docs/learning/day06.md) |
 | Day 7：Integrated Practice | 完成 | [学习日记](docs/learning/day07.md) |
 | Day 7 Bonus：MCP & Skills | 基础接入完成，验收待补 | [学习记录](docs/learning/day07-bonus.md) |
+| Day 8：LangGraph Fundamentals | 学习完成，部分测试待确认 | [学习日记](docs/learning/day08.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -599,9 +617,11 @@ Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分�
 
 Day 7：学习者本地 Playground 97/97；真实 CLI 验证搜索定位、跨文件理解、截断感知、权限错误恢复和任务取消。上下文日志出现 removedTurns=2。学习者本地报告：15 个测试文件、351/351 通过（新增 67，其中 search-code 48、ripgrep 19），386ms；覆盖率运行 444ms，同样 351/351；Statements 93.27%、Branches 89.05%、Functions 94.52%、Lines 93.15%，含 helper；npm run typecheck 通过（src 范围）。
 
-Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4 个场景完成，Skill 自动激活后第 4 轮 LLM 请求 60s 超时，完整审查报告未验证。以上不代表最新提交的正式测试及类型检查已重新通过。
+Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4 个场景完成，Skill 自动激活后第 4 轮 LLM 请求 60s 超时，完整审查报告未验证。修复后 MCP Playground 10/10（17576.46ms）；完整 Skill 审查仍待复测。Day 8 已重新运行正式回归与类型检查。
 
 ## 当前局限
+
+- LangGraph 仅用于独立 Playground；尚无动态路由、Checkpoint、真实 LLM 图节点或 CLI 集成。进度事件不等于状态提交或任务成功。
 
 - MCP Adapter 未向 callTool 透传 Signal；仅有调用前后检查。CLI 已将初始化纳入 MCP 关闭保护；关闭结果未检查，部分注册未回滚。
 - MCP 工具无白名单、最终名称约束及分页；全量工具 Schema 占用上下文。第三方包未锁定版本，MCP 并非安全沙箱。
