@@ -23,8 +23,8 @@
 | 天数 | 主题 | 目标 | 状态 |
 |---|---|---|---|
 | 8 | LangGraph Fundamentals | State、Node、Edge、Reducer、Superstep、并行与 Streaming | 学习完成，部分测试待确认 |
-| 9 | Conditional Routing | 条件边、动态分支、循环及终止条件 | 下一课 |
-| 10 | Graph-based Agent | 图式 Agent Loop 与模型/工具节点 | 待开始 |
+| 9 | Conditional Routing | 条件边、Command、循环、预算与 Mock Agent 错误恢复 | 完成 |
+| 10 | Graph-based Agent | 新增 GraphAgentRuntime，复用真实模型/工具，验证新旧行为与迁移边界 | 下一课 |
 | 11 | Persistence & Checkpoint | 持久化、thread、断点恢复 | 待开始 |
 | 12 | Human-in-the-loop | 中断、审批、恢复 | 待开始 |
 | 13 | Subgraph & Subagent | 子图与多 Agent 协作 | 待开始 |
