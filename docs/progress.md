@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-02。Day 1–8 学习完成；Day 8 独立 LangGraph Playground 已实现，Parallel/Streaming 验收通过，Basic/Reducer 运行结果待确认；下一课 Day 9。Day 7 Bonus 完整 Skill 审查仍待复测。
+更新日期：2026-12-03。Day 1–9 学习完成，Day 9 四个独立 Playground 73/73；正式回归及类型检查通过。下一课 Day 10。Day 8 Basic/Reducer 运行结果与收尾后的 Streaming 重跑仍待确认；Day 7 Bonus 完整 Skill 审查待复测。
 
 ## 最新架构与接口
 
@@ -30,7 +30,16 @@
 - `langgraph-parallel.ts`：normalize 分发 countCharacters/countWords，数组形式 addEdge 汇聚 summarize；同一 Superstep 读同阶段状态，更新由 Channel/Reducer 合并。LastValue 多写入抛 InvalidUpdateError。
 - `langgraph-stream.ts`：graph.stream 的 updates / values / custom 及多模式元组；ProgressEvent + config.writer?.()；模拟延迟 20ms，进度 0/25/50/75/100。事件通知、状态提交与最终成功分离。三例均独立于原 AgentRuntime，无真实 LLM 调用。
 
+## Day 9 新增架构
+
+- `langgraph-routing.ts`：Zod Intent、PathMap、Conditional Edge 可见来源节点更新；静态边与条件边叠加可能冲突。
+- `langgraph-loop.ts`：业务尝试预算、success 优先、pending/failed 终态、recursionLimit；死循环实测 5 次 Node。
+- `langgraph-command.ts`：Command update/goto、ends 声明、动态 Fan-out、边界 >= 修复、goto 数组断言；35 组与参考条件边 Graph 差分一致。
+- `langgraph-agent.ts`：Mock ModelResponse 可辨识联合、Observation isError、callModel/executeTools 循环、成功/耗尽收尾；模拟未知工具错误反馈后恢复，搜索路径传递给读取；正常 3 模型/2 工具，恢复 4 模型/3 工具。无真实 LLM/文件执行、参数校验或 tool_call_id；最后一轮工具请求不执行，与原 AgentRuntime 最后一轮仍可执行工具不同。
+
 ## 最新验证
+
+2026-12-03 学习者本地验收：Routing 12/12（40.58ms）、Loop 16/16（39.95ms）、Command 15/15（95.70ms）、Agent 30/30（31.96ms），共 73/73 Playground；Command 35 组差分输入全部匹配。正式 Vitest 21 文件 435/435（479ms）；npm run typecheck 通过（src 范围，包含 Playground，不含 tests）。覆盖率未重新运行，沿用 2026-12-02 历史报告。远程 main 四个 Playground 已静态评审，无阻塞性问题；保留教学注释、重复辅助函数、Command 未使用 Route 类型，不改核心代码。
 
 2026-12-02 MCP & Skills 补充验收（提交 3918603）：新增 6 个 Vitest 文件、84 个用例，专项 84/84（209ms），完整回归 21 文件、435/435（491ms）。V8 总覆盖率 Statements 94.25%、Branches 90.09%、Functions 95.45%、Lines 94.16%（含 tests/helpers）；client、adapter、manager、project-server、loader、load-skill 四项均 100%。首次运行 83/84，project-server 注册 Mock 在测试阶段调用记录为空；改为模块初始化时保存注册快照后全过。仅 Mock 与临时文件系统测试，不证明真实 RPC 中断、子进程退出、权限安全或完整 Skill 审查。新增测试后未收到新的 typecheck 结果。
 
@@ -59,10 +68,10 @@ Day 7 Bonus 修复后 MCP Playground 10/10（17576.46ms），完整审查及退�
 - 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
-## 下一任务：Day 9
+## 下一任务：Day 10
 
-先 git pull、git status --short 确认收尾提交；可补跑 Basic/Reducer 测试及清理后的 Streaming 测试。学习 Conditional Routing：先用无 LLM 的小图实现条件边、动态分支、循环与明确终止条件；一次推进一个 Task，由学习者实现核心逻辑。暂不重构三个 Playground，不替换现有 AgentRuntime。MCP 权限/取消与完整 Skill 审查仍为后续技术债。
+先 git pull、git status --short 确认文档提交。读取真实 AgentRuntime、LLMClient、ChatSession、ToolRegistry、ContextManager、reliability 及测试，确定接口与行为基线；新增 GraphAgentRuntime，保留旧 Runtime 和 CLI 默认入口，逐步复用模型、工具、MCP、Skills、可靠性与会话。先讨论最后一轮工具调用策略差异、完整消息协议/上下文、取消/错误传播及历史提交，再使用 Mock 差分测试和独立断言验收。不提前实现 Checkpoint/HITL。延续代码骨架/TODO、互动题、学习者亲写核心、AI Review 与测试；增加内容深度而非减少引导，每次一个 Task。
 
 新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。
 
-教学约定见 ../AGENTS.md；Day 7 历史见 learning/day07.md；Day 8 见 learning/day08.md。
+教学约定见 ../AGENTS.md；Day 7 历史见 learning/day07.md；Day 8 见 learning/day08.md；Day 9 见 learning/day09.md。
