@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 9 / 28（条件路由、循环、Command 与 Mock Agent Loop 完成；尚未替换 AgentRuntime）**
+**当前进度：Day 10 / 28（GraphAgentRuntime 与 CLI 双 Runtime 集成完成；完整 Skill 审查仍受当前轮上下文预算限制；Day 10 新增 Vitest 待本地验收）**
 
 ## 功能
 
@@ -38,6 +38,7 @@
 - [x] Skills 启动时目录发现、元数据注入与正文按需加载
 - [x] LangGraph 基础工作流、Reducer、并行与三种 Streaming Mode（Playground）
 - [x] LangGraph 条件路由、循环、Command 与错误恢复 Mock Agent Loop（Playground）
+- [x] GraphAgentRuntime：真实模型/工具图编排、公共可靠性能力、CLI Runtime 切换
 - [x] Vitest 自动化单元测试
 - [x] V8 测试覆盖率统计
 
@@ -46,9 +47,8 @@
 - [ ] Streaming Function Calling
 - [ ] Agent 整体 Deadline、重试 Jitter / Retry-After 与幂等性保障
 - [ ] 真实 Tokenizer / Usage 校准与输出长度限制
-- [ ] Context Compaction
+- [ ] Context Compaction、当前任务工具结果预算、按行读取与重复探索控制
 - [ ] 会话持久化
-- [ ] GraphAgentRuntime 与真实模型、工具及会话集成
 - [ ] Checkpoint 与任务恢复
 - [ ] Human-in-the-loop
 - [ ] MCP 权限白名单、取消透传、分页与生命周期加固
@@ -76,7 +76,7 @@
 | ripgrep | 本地字面量代码搜索 |
 | MCP SDK | stdio 协议、Server / Client 与工具发现 |
 | gray-matter | Skill Markdown Frontmatter 解析 |
-| LangGraph | 状态图、任务编排与流式事件（Playground） |
+| LangGraph | 状态图、GraphAgentRuntime 编排与流式事件实验 |
 | Vitest | 自动化单元测试 |
 | V8 Coverage | 测试覆盖率统计 |
 
@@ -89,6 +89,8 @@ dev-agent/
 │   │   ├── llm.ts
 │   │   ├── session.ts
 │   │   ├── agent.ts
+│   │   ├── graph-agent.ts
+│   │   ├── agent-support.ts
 │   │   ├── context-manager.ts
 │   │   └── token-estimator.ts
 │   ├── tools/
@@ -120,7 +122,10 @@ dev-agent/
 │   │   ├── langgraph-routing.ts
 │   │   ├── langgraph-loop.ts
 │   │   ├── langgraph-command.ts
-│   │   └── langgraph-agent.ts
+│   │   ├── langgraph-agent.ts
+│   │   ├── graph-agent-runtime.ts
+│   │   ├── graph-agent-reliability.ts
+│   │   └── graph-agent-differential.ts
 │   ├── types.ts
 │   └── index.ts
 ├── skills/
@@ -132,6 +137,7 @@ dev-agent/
 │   ├── core/
 │   │   ├── session.test.ts
 │   │   ├── agent.test.ts
+│   │   ├── graph-agent.test.ts
 │   │   ├── token-estimator.test.ts
 │   │   ├── context-manager.test.ts
 │   │   ├── context-integration.test.ts
@@ -169,7 +175,9 @@ dev-agent/
 │       ├── day06.md
 │       ├── day07.md
 │       ├── day07-bonus.md
-│       └── day08.md
+│       ├── day08.md
+│       ├── day09.md
+│       └── day10.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -191,13 +199,18 @@ flowchart TD
 
     CLI --> Session
     Session --> LLM
-    Session --> Agent["AgentRuntime"]
-    Agent --> Retry["retry + withTimeout"]
+    Session --> Runner["AgentRunner"]
+    Runner --> Agent["AgentRuntime (legacy)"]
+    Runner --> Graph["GraphAgentRuntime"]
+    Agent --> Support["agent-support.ts"]
+    Graph --> Support
+    Support --> Retry["retry + withTimeout"]
     Retry --> LLM
-    Agent --> Timeout["withTimeout"]
+    Support --> Timeout["withTimeout"]
     Timeout --> Registry
     Session --> Context["ContextManager"]
     Agent --> Context
+    Graph --> Context
     Context --> Estimator["TokenEstimator"]
     LLM --> Provider
     Registry --> Tools
@@ -227,7 +240,7 @@ flowchart TD
 
 ### ChatSession
 
-负责会话管理与历史提交；工具调用协调委托给 AgentRuntime。
+负责会话管理与历史提交；工具调用协调委托给 AgentRunner（legacy 或 graph）。
 
 | 方法 | 说明 |
 |---|---|
@@ -246,9 +259,15 @@ flowchart TD
 | 方法 | 说明 |
 |---|---|
 | run(messages, options) | 返回最终文本、完整工作上下文及执行统计 |
-| executeToolCall() | 内部方法，将单次工具调用转换为 tool message |
+| AgentRunner | 统一 run 接口，由 legacy 与 graph 实现 |
 
 `maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，最后一轮仍可执行工具；若无最终文本则超限退出。
+
+### GraphAgentRuntime 与公共能力
+
+GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool_calls 路由到 executeTools 或 finalizeSuccess，工具节点结束后按迭代预算回到模型或 finalizeFailure。messages 追加、iterations/toolCalls 累加使用 ReducedValue；response/content 覆盖更新。每次 invoke 独立传入 State、Runtime Context 和 signal，recursionLimit = maxIterations * 2 + 5 并校验安全整数。工具仍串行，最后一轮工具仍执行以兼容 legacy。无 Checkpoint。
+
+`agent-support.ts` 提供 resolveAgentOptions、completeWithReliability、executeToolCall，两个 Runtime 共享参数归一化、超时/重试、工具协议与取消机制；Graph 特有预算保留在编排层。
 
 ### Reliability
 
@@ -256,7 +275,7 @@ flowchart TD
 
 CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具只读；第三方 MCP 尚未限制为只读工具。
 
-CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、AgentRuntime 与工具层传递 Signal 并在关键异步边界检查。普通文本和流式路径尚未接入自研可靠性策略。
+CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、两个 Runtime 与工具层传递 Signal 并在关键异步边界检查。普通文本和流式路径尚未接入自研可靠性策略。
 
 ### ContextManager 与 TokenEstimator
 
@@ -299,7 +318,7 @@ LLM 负责工具选择与参数生成，Runtime 负责执行、结果反馈和�
 sequenceDiagram
     participant U as User
     participant S as ChatSession
-    participant A as AgentRuntime
+    participant A as AgentRunner
     participant L as LLMClient
     participant R as ToolRegistry
     U->>S: 用户输入
@@ -361,8 +380,12 @@ LLM_MODEL=your_model_id
 从项目根目录启动。Skill 文件名统一为 `SKILL.md`。默认 mcp.json 会启动自研及第三方 Filesystem MCP（npx -y 可能联网安装并执行包）；仅在可信测试工作区运行，不授权模型使用写入工具。MCP 不受本地文件工具权限约束。若只需要自研 MCP，可从配置中移除 filesystem 项后重启。
 
 ```bash
-npx tsx src/index.ts
+# 默认 legacy，可显式切换
+AGENT_RUNTIME=legacy npm run dev
+AGENT_RUNTIME=graph npm run dev
 ```
+
+非法 AGENT_RUNTIME 会报错；启动日志显示当前 Runtime。
 
 ### 4. Function Calling 实验
 
@@ -401,7 +424,15 @@ npx tsx src/playground/langgraph-agent.ts
 
 验证条件路由、业务循环与 recursionLimit、Command 动态跳转/Fan-out、Mock Agent 多轮工具调用与错误恢复。使用固定模拟响应，不调用真实模型或文件工具。
 
-### 8. 类型检查
+### 8. GraphAgentRuntime 回归实验（Mock，无真实模型请求）
+
+```bash
+npx tsx src/playground/graph-agent-runtime.ts
+npx tsx src/playground/graph-agent-reliability.ts
+npx tsx src/playground/graph-agent-differential.ts
+```
+
+### 9. 类型检查
 
 ```bash
 npx tsc --noEmit
@@ -495,7 +526,7 @@ npm run test:coverage
 
 ### 测试结果
 
-Day 9 本地报告（2026-12-03）：正式回归 21 文件、435/435（479ms），npm run typecheck 通过（src 范围）。今日四个 Playground 73/73：Routing 12、Loop 16、Command 15、Agent 30，另有 35 组差分输入匹配；与正式 Vitest 分开统计。Day 8 MCP & Skills 专项 84/84；Parallel 9/9、Streaming 9/9 为收尾清理前报告，Basic/Reducer 11 个用例运行结果未确认。覆盖率未重跑，以下为 12-02 历史快照。
+Day 10 本地报告（2026-12-04）：正式 Vitest 21 文件、435/435（514ms）；Graph Loop 33/33（78.83ms）、LLM 可靠性 30/30（8278.82ms）、工具可靠性及差分 18/18（361.85ms），共 81 个当前版本 Playground 用例，另计早期单节点 13/13。新增 graph-agent.test.ts 16 个正式用例尚未运行，预期 22 文件/451 用例；Day 10 最新 typecheck 和覆盖率尚未确认。下表仍为 12-02 历史覆盖率。
 
 ### 覆盖率报告（2026-12-02）
 
@@ -643,6 +674,7 @@ CLI
 | Day 7 Bonus：MCP & Skills | 基础接入完成，验收待补 | [学习记录](docs/learning/day07-bonus.md) |
 | Day 8：LangGraph Fundamentals | 学习完成，部分测试待确认 | [学习日记](docs/learning/day08.md) |
 | Day 9：Conditional Routing | 完成，73/73 Playground | [学习日记](docs/learning/day09.md) |
+| Day 10：Graph-based Agent | 核心与 CLI 验收完成，Review 未完成，新增正式测试待跑 | [学习日记](docs/learning/day10.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -654,7 +686,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 ## 当前局限
 
-- LangGraph 仅用于独立 Playground；动态路由与 Mock Agent 已验证；尚无 Checkpoint、真实 LLM 图节点或 CLI 集成。Mock 工具不校验参数、不执行真实文件操作。进度事件不等于状态提交或任务成功。
+- GraphAgentRuntime 已集成真实模型/工具与 CLI；默认仍为 legacy。尚无 Checkpoint、HITL、Subagent 或流式工具调用。节点失败不会回滚外部工具副作用。
 
 - MCP Adapter 未向 callTool 透传 Signal；仅有调用前后检查。CLI 已将初始化纳入 MCP 关闭保护；关闭结果未检查，部分注册未回滚。
 - MCP 工具无白名单、最终名称约束及分页；全量工具 Schema 占用上下文。第三方包未锁定版本，MCP 并非安全沙箱。
@@ -668,7 +700,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 - 工具错误反馈已实现，Day 7 真实模型已验证路径权限错误后的自主恢复。
 - 会话历史存储于内存中，暂不支持持久化。
 - 当前会话管理以串行请求为前提，尚未实现并发控制。
-- 已有启发式输入预算与滑动窗口；估算不是模型真实 Token 上界，未限制 API 输出长度，尚无上下文压缩或当前长任务降级策略。
+- 已有启发式输入预算与滑动窗口；估算不是模型真实 Token 上界，未限制 API 输出长度。Day 10 真机 Review 第 5 轮估算 26105、第 6 轮本地 ContextManager 拒绝（预算 26624），Skill 已加载但完整报告未完成；需要当前轮压缩、工具输出预算、按需读取及探索停止策略。
 - 完整内存历史仍持续增长；消息分组不验证每个 tool_call_id 的协议完整性。
 - 无法回滚已执行工具产生的外部副作用；无幂等性保障、整体 Deadline、Jitter 或 Retry-After 处理；429 尚未区分额度耗尽。
 - 自研可靠性策略仅接入 Agent 工具对话路径；客户端取消不证明远端推理或计费停止，Ctrl+D 等边界未单独实测。
