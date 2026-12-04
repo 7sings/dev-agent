@@ -1,11 +1,11 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-03。Day 1–9 学习完成，Day 9 四个独立 Playground 73/73；正式回归及类型检查通过。下一课 Day 10。Day 8 Basic/Reducer 运行结果与收尾后的 Streaming 重跑仍待确认；Day 7 Bonus 完整 Skill 审查待复测。
+更新日期：2026-12-04。Day 1–10 核心学习完成；Day 10 GraphAgentRuntime、公共可靠性能力与 CLI 双 Runtime 集成完成。当前版本 Playground 81/81，原有正式 Vitest 435/435；新增 16 个 Graph 正式用例待本地验收，最终 typecheck/coverage 待确认。下一课 Day 11（先完成 Day 10 测试收尾）。完整 Skill Review 仍未完成：本次为当前轮上下文预算超限。
 
 ## 最新架构与接口
 
 - `LLMClient`：`complete({messages, tools?, toolChoice?, signal?, maxRetries?})` 返回完整 assistant message；`chat()`、`streamChat()` 用于纯文本。OpenAI SDK 接入 DeepSeek；尚无输出长度控制。
-- `ChatSession(llm, systemPrompt, agent, contextManager?)`：内存完整历史；send/streamSend 通过私有 prepareMessages 准备模型输入，sendWithTools(content, options?) 委托 AgentRuntime，透传 AgentOptions；成功且未取消后提交完整历史。流式提前退出或异常不提交。
+- `ChatSession(llm, systemPrompt, agent, contextManager?)`：内存完整历史；send/streamSend 通过私有 prepareMessages 准备模型输入，sendWithTools(content, options?) 委托 AgentRunner（legacy 或 graph），透传 AgentOptions；成功且未取消后提交完整历史。流式提前退出或异常不提交。
 - `AgentRuntime(llm, registry, contextManager?)`：run 返回 content、完整 messages、iterations、toolCalls；maxIterations 默认 10，安全正整数。每次 complete 前 prepare(tempMessages, tools)，仅裁剪请求视图，不覆盖工作历史；异常直接传播。最后一轮仍可执行工具。
 - `AgentOptions`：maxIterations 默认 10、llmTimeoutMs 60000、llmMaxRetries 2、toolTimeoutMs 10000、可选外部 signal；入口校验，循环及异步边界检查取消。模型请求 retry(withTimeout)，每次独立内部 Signal，SDK maxRetries=0，初始退避 500ms、上限 5000ms；TimeoutError、APIConnectionError、408/429/5xx 可重试，其他错误直接传播。每轮上下文只准备一次，重试不计为新迭代、不重放工具。
 - `src/utils/reliability.ts`：abortableSleep 支持取消及资源清理；withTimeout 校验正安全整数且 <=2147483647，内部 Controller 传播外部取消，Promise.race 结束等待，finally 清理。retry 的 maxRetries 为非负安全整数（不含首次），退避有上限，检查取消优先于结果及策略；abortableSleep 本身未校验 ms。
@@ -37,7 +37,18 @@
 - `langgraph-command.ts`：Command update/goto、ends 声明、动态 Fan-out、边界 >= 修复、goto 数组断言；35 组与参考条件边 Graph 差分一致。
 - `langgraph-agent.ts`：Mock ModelResponse 可辨识联合、Observation isError、callModel/executeTools 循环、成功/耗尽收尾；模拟未知工具错误反馈后恢复，搜索路径传递给读取；正常 3 模型/2 工具，恢复 4 模型/3 工具。无真实 LLM/文件执行、参数校验或 tool_call_id；最后一轮工具请求不执行，与原 AgentRuntime 最后一轮仍可执行工具不同。
 
+## Day 10 新增架构
+
+- AgentRunner 统一 run 接口；ChatSession 依赖接口。GraphAgentRuntime 构造时 compile，State messages 追加、iterations/toolCalls 累加，response/content 覆盖；Runtime Context 每次 invoke 注入工具 Schema、超时、重试配置，NodeConfig.signal 传播取消。
+- callModel -> 条件路由 executeTools/finalizeSuccess；executeTools 串行处理整批消息，按预算回 callModel 或 finalizeFailure；最后一轮仍执行工具，空答案拒绝，recursionLimit = 2 * maxIterations + 5（安全整数检查）。工具批次失败不提交局部 State 更新，但外部副作用不会回滚。
+- agent-support.ts：resolveAgentOptions、completeWithReliability、executeToolCall；两种 Runtime 共用参数、模型 retry(withTimeout)、工具 withTimeout 及错误协议，重试不增加逻辑迭代、不自动重试工具。Graph z.custom<Message> 不做完整协议验证。
+- CLI AGENT_RUNTIME=legacy（默认）/graph，非法值拒绝；共享 Registry、MCP、Skills、ContextManager，180s 模型超时不变。未修改 Checkpoint/HITL/Subagent。
+
 ## 最新验证
+
+2026-12-04 学习者本地报告：Graph Loop 33/33（78.83ms），LLM Reliability 30/30（8278.82ms），Differential 18/18（361.85ms）；正式 Vitest 21 文件 435/435（514ms）。共 516 次通过，分次运行；另有早期单节点 13/13（23.70ms，已替换）。差分覆盖消息、模型请求、工具轨迹、预算/异常、超时；两个 Runtime 的模型和工具取消均保留原始 reason 对象身份。远程 main 源码已核对。最终 typecheck/coverage 未收到。新增 tests/core/graph-agent.test.ts 16 个正式用例（真实 Graph、Mock、Fake Timers），包括重试不重放工具、会话提交、超限后恢复、预算安全整数与并发；未运行，预期 22 文件/451 用例，不能计入已通过。
+
+真实 graph CLI：普通对话、目录查询、多轮取消机制分析（4 轮，最终估算 26184）、MCP project-info dependencies 成功；Skill 加载成功但完整审查未完成。Review 估算输入 5421/6081/10269/20042/26105，已裁剪 4 个历史轮次，第 6 轮在新增四个搜索结果后报 Model context is not enough（本地预算 26624，非 API 报错）。失败后可发起下一任务，第 3 轮 Ctrl+C 输出 Task cancelled；未实测退出/MCP 子进程关闭。具体见 learning/day10.md。
 
 2026-12-03 学习者本地验收：Routing 12/12（40.58ms）、Loop 16/16（39.95ms）、Command 15/15（95.70ms）、Agent 30/30（31.96ms），共 73/73 Playground；Command 35 组差分输入全部匹配。正式 Vitest 21 文件 435/435（479ms）；npm run typecheck 通过（src 范围，包含 Playground，不含 tests）。覆盖率未重新运行，沿用 2026-12-02 历史报告。远程 main 四个 Playground 已静态评审，无阻塞性问题；保留教学注释、重复辅助函数、Command 未使用 Route 类型，不改核心代码。
 
@@ -57,21 +68,23 @@ Day 7 Bonus 修复后 MCP Playground 10/10（17576.46ms），完整审查及退�
 
 ## 未确认事项与技术债
 
-- 加餐 Review 已修复：Git 文件统一为 `SKILL.md`；发现与加载统一 trimStart，删除调试日志并增加带路径的元数据错误提示。Skill Loader 单元测试已通过；完整 Skill 审查仍待复测。
+- 加餐 Review 已修复：Git 文件统一为 `SKILL.md`；发现与加载统一 trimStart，删除调试日志并增加带路径的元数据错误提示。Skill Loader 单元测试已通过；完整 Skill 审查 Day 10 复测失败（当前轮超限），待 Context Engineering 优化后再验收。
 - CLI 已扩大 try/finally，覆盖 MCP 与 Skill 初始化；Adapter 未透传请求取消，Manager 无注册回滚、重复初始化及关闭失败处理；第三方工具全量暴露（可能写入），不继承 SafePath；增加工具白名单、固定可信依赖版本。分页、名称约束、输出预算待补。
 - 上述修复已提交；Day 8 已补充正式回归与专项单元测试。具体问题及建议见 [Day 7 Bonus](learning/day07-bonus.md)。
 
 - 本地未提交状态不可见；收尾后需 git pull 与 git status --short 确认。
 - Token 估算存在误差；32K 是本地预算非模型规格，输出预留尚未绑定 API 参数；当前任务超限直接失败，无压缩或工具结果摘要。
 - 完整历史持续增长；无持久化、并发会话控制或完整 tool_call_id 协议验证。
-- LLMClient 覆盖低；agent 第 64、98 行、session 第 96 行、reliability 第 144 行分支未完全覆盖（报告行号）；typecheck 不含 tests，覆盖率含 helper。agent.ts 有未使用的 SDK 内部 positiveInteger 导入。
+- LLMClient 覆盖低；agent 第 64、98 行、session 第 96 行、reliability 第 144 行分支未完全覆盖（报告行号）；typecheck 不含 tests，覆盖率含 helper。agent.ts / graph-agent.ts 存在无用 import、已完成 TODO 等清理项；不影响本次已报告运行结果。
 - 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
-## 下一任务：Day 10
+## 下一任务：Day 11 — Persistence & Checkpoint
 
-先 git pull、git status --short 确认文档提交。读取真实 AgentRuntime、LLMClient、ChatSession、ToolRegistry、ContextManager、reliability 及测试，确定接口与行为基线；新增 GraphAgentRuntime，保留旧 Runtime 和 CLI 默认入口，逐步复用模型、工具、MCP、Skills、可靠性与会话。先讨论最后一轮工具调用策略差异、完整消息协议/上下文、取消/错误传播及历史提交，再使用 Mock 差分测试和独立断言验收。不提前实现 Checkpoint/HITL。延续代码骨架/TODO、互动题、学习者亲写核心、AI Review 与测试；增加内容深度而非减少引导，每次一个 Task。
+先 git pull、git status --short；运行 npm run typecheck、npm test、npm run test:coverage，确认新增 graph-agent.test.ts 与完整回归，按真实结果补充文档。不要将 451 个预期测试写成已通过。
 
-新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。
+之后读取最新 graph-agent.ts、session.ts 及 LangGraph Checkpoint 接口，讨论 thread_id、状态保存与恢复、隔离、序列化、节点重放和外部副作用边界；先用独立 Playground 验证，再考虑接入真实 Runtime。继续保留 legacy 默认。Day 13 Subagent 及第三周 Context Engineering 结合真实 Review 失败：当前轮安全压缩、工具结果预算、按行读取、探索去重与停止条件。Checkpoint 本身不解决 Token 超限。未实现的能力不得写成完成。
 
-教学约定见 ../AGENTS.md；Day 7 历史见 learning/day07.md；Day 8 见 learning/day08.md；Day 9 见 learning/day09.md。
+新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。Skill 效率软约束尚未修改，不能替代硬预算。
+
+教学约定见 ../AGENTS.md；历史见 learning/day07.md、day08.md、day09.md、day10.md。延续代码骨架/TODO、互动题、学习者亲写核心、AI Review 与测试；一次一个 Task。
