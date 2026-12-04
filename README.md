@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 10 / 28（GraphAgentRuntime 与 CLI 双 Runtime 集成完成；完整 Skill 审查仍受当前轮上下文预算限制；Day 10 新增 Vitest 待本地验收）**
+**当前进度：Day 10 / 28（GraphAgentRuntime 与 CLI 双 Runtime 集成完成；完整 Skill 审查仍受当前轮上下文预算限制；正式 Vitest 451/451 通过）**
 
 ## 功能
 
@@ -526,14 +526,16 @@ npm run test:coverage
 
 ### 测试结果
 
-Day 10 本地报告（2026-12-04）：正式 Vitest 21 文件、435/435（514ms）；Graph Loop 33/33（78.83ms）、LLM 可靠性 30/30（8278.82ms）、工具可靠性及差分 18/18（361.85ms），共 81 个当前版本 Playground 用例，另计早期单节点 13/13。新增 graph-agent.test.ts 16 个正式用例尚未运行，预期 22 文件/451 用例；Day 10 最新 typecheck 和覆盖率尚未确认。下表仍为 12-02 历史覆盖率。
+Day 10 本地报告（2026-12-04）：正式 Vitest 22 文件、451/451（710ms），新增 Graph 专项 16/16（51ms）；Graph Loop 33/33（78.83ms）、LLM 可靠性 30/30（8278.82ms）、工具可靠性及差分 18/18（361.85ms），共 81 个当前版本 Playground 用例，另计早期单节点 13/13。新增差分测试首次因 Mock 参数引用在调用结束后才复制而失败（450/451），提交 d1083d6 改为调用时快照并断言每轮消息数，复测全过。Day 10 最新 typecheck 输出未确认；覆盖率见下表。
 
-### 覆盖率报告（2026-12-02）
+### 覆盖率报告（2026-12-04）
 
 | 模块 | Statements | Branches | Functions | Lines |
 |---|---:|---:|---:|---:|
-| All files | 94.25% | 90.09% | 95.45% | 94.16% |
-| agent.ts | 97.14% | 92.3% | 100% | 97.01% |
+| All files | 94.06% | 89.28% | 96.07% | 93.97% |
+| agent.ts | 100% | 100% | 100% | 100% |
+| agent-support.ts | 95.45% | 90.32% | 100% | 95.23% |
+| graph-agent.ts | 92.06% | 82.75% | 100% | 92.06% |
 | context-manager.ts | 100% | 100% | 100% | 100% |
 | token-estimator.ts | 100% | 100% | 100% | 100% |
 | llm.ts | 12% | 0% | 25% | 12% |
@@ -674,7 +676,7 @@ CLI
 | Day 7 Bonus：MCP & Skills | 基础接入完成，验收待补 | [学习记录](docs/learning/day07-bonus.md) |
 | Day 8：LangGraph Fundamentals | 学习完成，部分测试待确认 | [学习日记](docs/learning/day08.md) |
 | Day 9：Conditional Routing | 完成，73/73 Playground | [学习日记](docs/learning/day09.md) |
-| Day 10：Graph-based Agent | 核心与 CLI 验收完成，Review 未完成，新增正式测试待跑 | [学习日记](docs/learning/day10.md) |
+| Day 10：Graph-based Agent | 核心完成，正式测试 451/451，Review 待优化 | [学习日记](docs/learning/day10.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
