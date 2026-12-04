@@ -1,5 +1,5 @@
 import type { Message } from '../types.js';
-import type { AgentOptions, AgentRuntime } from './agent.js';
+import type { AgentOptions, AgentRunner } from './agent.js';
 import type { ContextManager } from './context-manager.js';
 import type { LLMClient } from './llm.js';
 
@@ -8,7 +8,7 @@ export class ChatSession {
     constructor(
         private readonly llm: LLMClient,
         systemPrompt: string,
-        private readonly agent: AgentRuntime,
+        private readonly agent: AgentRunner,
         private readonly contextManager?: ContextManager,
 
     ) {

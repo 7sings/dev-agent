@@ -72,3 +72,12 @@ description: Review TypeScript, React and JavaScript code for correctness, perfo
 - 不主动修改源码。
 - 没有足够证据时说明不确定性。
 - 不宣称执行了实际上没有执行的测试。
+
+## Context Efficiency
+
+- 优先阅读用户指定的目标文件。
+- 仅在存在明确疑问时读取相关依赖文件。
+- 已经完整阅读过的文件，不要重复搜索已知内容。
+- 避免无明确目的地扩大搜索范围。
+- 收集到足够证据后立即生成审查结论。
+- 优先报告高价值问题，不追求穷尽所有细节。

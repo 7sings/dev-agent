@@ -5,8 +5,16 @@ import type { ChatCompletionMessage, ChatCompletionMessageToolCall } from 'opena
 import type { ContextManager } from './context-manager.js';
 import { isNonNegativeInteger, isPositiveInteger, isValidDelay, retry, TimeoutError, withTimeout } from '../utils/reliability.js';
 import { APIConnectionError, APIError } from 'openai';
-import { positiveInteger } from 'openai/lib/responses/responses-websocket-lane.mjs';
+import { completeWithReliability, executeToolCall, resolveAgentOptions } from './agent-support.js';
 
+export interface AgentRunner {
+    // TODO:
+    // 定义 run 方法
+    // 参数 messages: Message[]
+    // 可选参数 options: AgentOptions
+    // 返回 Promise<AgentResult>
+    run(messages: Message[], options?: AgentOptions): Promise<AgentResult>;
+}
 export interface AgentOptions {
     maxIterations?: number;
     /** 整个 Agent 任务的取消信号 */
@@ -41,106 +49,16 @@ export type ToolExecutionResult =
 
 
 
-function shouldRetryLLMError(error: unknown): boolean {
-    // TODO 1:
-    // 判断是否为自研 TimeoutError
-    if (error instanceof TimeoutError) {
-        return true;
-    }
-
-    // TODO 2:
-    // 判断是否为 SDK APIConnectionError
-    if (error instanceof APIConnectionError) {
-        return true;
-    }
-
-    // TODO 3:
-    // 判断是否为 SDK APIError
-    // 根据 status 决定是否重试
-    if (error instanceof APIError) {
-        const { status } = error;
-
-        if (status === undefined) {
-            return false;
-        }
-
-        return status === 408 ||
-            status === 429 ||
-            (status >= 500 && status < 600);
-    }
 
 
-    // TODO 4:
-    // 其他未知异常默认不重试
 
-    return false;
-}
-
-
-export class AgentRuntime {
+export class AgentRuntime implements AgentRunner {
     constructor(
         private readonly llm: LLMClient,
         private readonly registry: ToolRegistry,
         private readonly contextManager?: ContextManager,
 
     ) { }
-
-    private async executeToolCall(
-        toolCall: ChatCompletionMessageToolCall,
-        config: {
-            timeoutMs: number;
-            /** 整个agent的外部signal */
-            signal?: AbortSignal;
-        }
-    ): Promise<Message> {
-        // TODO 1: 校验 toolCall.type
-        if (toolCall.type !== 'function') {
-            throw new Error(`Unexpected tool call type: ${toolCall.type}`);
-        }
-        const { timeoutMs, signal: externalSignal } = config;
-
-        // TODO 2: 获取 name 和 rawArgs
-        const { name, arguments: rawArgs } = toolCall.function;
-        console.log(
-            `[Tool Call] ${name}`,
-            rawArgs
-        );
-        let content: string;
-        try {
-            // TODO 3: try catch
-            //   解析参数
-            const args: unknown = JSON.parse(rawArgs);
-            //   执行工具
-            const rawResult = await withTimeout(internalSignal => this.registry.execute(name, args, internalSignal), {
-                timeoutMs,
-                signal: externalSignal
-            });
-
-            //   序列化结果
-            const serializedData = JSON.stringify(rawResult);
-            if (serializedData === undefined) {
-                throw new Error(`No result from tool: ${name}`);
-            }
-            const result: ToolExecutionResult = {
-                success: true,
-                data: JSON.parse(serializedData),
-            }
-            content = JSON.stringify(result);
-        } catch (error) {
-            externalSignal?.throwIfAborted();
-            const result: ToolExecutionResult = {
-                success: false,
-                error: (error instanceof Error ? error.message : String(error)),
-            };
-            content = JSON.stringify(result);
-
-        }
-        return {
-            role: 'tool',
-            content,
-            tool_call_id: toolCall.id
-        }
-    }
 
     async run(
         messages: Message[],
@@ -149,27 +67,14 @@ export class AgentRuntime {
 
         // TODO 1:
         // 解构 AgentOptions，设置默认值
-        const { maxIterations = 10, llmTimeoutMs = 60000, llmMaxRetries = 2, toolTimeoutMs = 10000, signal: externalSignal } = options;
-        // TODO 2:
-        // 保留 maxIterations 校验
-        // 增加 llmTimeoutMs 校验
-        // 增加 llmMaxRetries 校验
-        // 增加 toolTimeoutMs 校验
-        if (!isPositiveInteger(maxIterations)) {
-            throw new Error(`Invalid maxIterations: ${maxIterations}`);
-        }
+        const {
+            maxIterations,
+            llmTimeoutMs,
+            llmMaxRetries,
+            toolTimeoutMs,
+            signal: externalSignal,
+        } = resolveAgentOptions(options);
 
-        if (!isValidDelay(llmTimeoutMs)) {
-            throw new Error(`Invalid llmTimeoutMs: ${llmTimeoutMs}`)
-        }
-
-        if (!isNonNegativeInteger(llmMaxRetries)) {
-            throw new Error(`Invalid llmMaxRetries: ${llmMaxRetries}`);
-        }
-
-        if (!isValidDelay(toolTimeoutMs)) {
-            throw new Error(`Invalid toolTimeoutMs: ${toolTimeoutMs}`);
-        }
         externalSignal?.throwIfAborted();
 
         let toolCalls = 0;
@@ -203,7 +108,7 @@ export class AgentRuntime {
             // TODO 2:
             // 获取实际需要发送给 LLM 的消息
             // 如果没有 contextManager，则使用 tempMessages
-            const assistantMessage = await this.completeWithReliability({
+            const assistantMessage = await completeWithReliability(this.llm, {
                 messages: contextResult?.messages ?? tempMessages,
                 tools,
                 toolChoice: 'auto'
@@ -239,10 +144,14 @@ export class AgentRuntime {
             for (const toolCall of assistantMessage.tool_calls) {
                 // TODO 8.1: 校验工具类型
                 externalSignal?.throwIfAborted();
-                const toolMessage = await this.executeToolCall(toolCall, {
-                    timeoutMs: toolTimeoutMs,
-                    signal: externalSignal
-                });
+                const toolMessage = await executeToolCall(
+                    this.registry,
+                    toolCall,
+                    {
+                        timeoutMs: toolTimeoutMs,
+                        signal: externalSignal,
+                    }
+                );
                 externalSignal?.throwIfAborted();
 
                 tempMessages.push(toolMessage);
@@ -257,38 +166,7 @@ export class AgentRuntime {
     }
 
 
-    private async completeWithReliability(
-        options: ChatOptions,
-        config: {
-            timeoutMs: number;
-            maxRetries: number;
-            signal?: AbortSignal;
-        }
-    ): Promise<ChatCompletionMessage> {
 
-        // TODO 1:
-        // 解构 config
-        const { timeoutMs, maxRetries, signal: externalSignal } = config;
-
-        // TODO 2:
-        // 使用 retry 包装 withTimeout
-        return retry(() => withTimeout(internalSignal => {
-            return this.llm.complete({
-                ...options,
-                signal: internalSignal,
-                maxRetries: 0
-            })
-        }, {
-            timeoutMs,
-            signal: externalSignal
-        }), {
-            maxRetries,
-            initialDelayMs: 500,
-            maxDelayMs: 5000,
-            signal: externalSignal,
-            shouldRetry: shouldRetryLLMError,
-        })
-    }
 
 
 }

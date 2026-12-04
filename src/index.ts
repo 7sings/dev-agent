@@ -23,6 +23,10 @@ import { resolve } from 'node:path';
 import { McpManager } from './mcp/manager';
 
 
+import { GraphAgentRuntime } from './core/graph-agent.js';
+import type { AgentRunner } from './core/agent.js';
+
+
 
 
 const llm = new LLMClient({
@@ -75,11 +79,47 @@ try {
     safetyMargin: 2048,
   })
 
-  // TODO 3:
-  // 将同一个 ContextManager 实例
-  // 注入 AgentRuntime 和 ChatSession
-  const agent = new AgentRuntime(llm, registry, contextManager);
+  const runtimeMode = process.env.AGENT_RUNTIME ?? 'legacy';
 
+  // TODO 1：
+  // 校验 runtimeMode
+  // 只允许 legacy 和 graph
+  //
+  // 非法时抛出：
+  // Invalid AGENT_RUNTIME: xxx
+  if (runtimeMode !== 'legacy' && runtimeMode !== 'graph') {
+    throw new Error(`Invalid AGENT_RUNTIME: ${runtimeMode}`);
+  }
+  // TODO 2：
+  // 根据 runtimeMode 创建对应的 Runtime
+  //
+  // 类型统一声明为 AgentRunner
+  //
+  // 两种 Runtime 都传入：
+  // llm
+  // registry
+  // contextManager
+  let agent: AgentRunner;
+
+  if (runtimeMode === 'legacy') {
+    agent = new AgentRuntime(llm, registry, contextManager);
+  } else {
+    agent = new GraphAgentRuntime(llm, registry, contextManager);
+  }
+  // TODO 3：
+  // 输出启动日志：
+  // [Runtime] legacy
+  // 或
+  // [Runtime] graph
+  console.log(`[Runtime] ${runtimeMode}`);
+
+
+
+
+
+  // TODO 4：
+  // 将 agent 传入原有 ChatSession
+  // 保持其余 CLI 逻辑不变
   const session = new ChatSession(
     llm,
     [

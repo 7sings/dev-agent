@@ -1,0 +1,294 @@
+
+import type {
+    AgentOptions,
+    ToolExecutionResult,
+} from './agent.js'; import { APIConnectionError, APIError } from 'openai';
+
+import type { ChatOptions, LLMClient } from './llm.js';
+
+import type {
+    ChatCompletionMessage,
+} from 'openai/resources';
+
+import {
+    isPositiveInteger,
+    isNonNegativeInteger,
+    isValidDelay,
+    retry,
+    withTimeout,
+    TimeoutError,
+} from '../utils/reliability.js';
+
+
+
+import type {
+    ChatCompletionMessageToolCall,
+} from 'openai/resources';
+
+import type { ToolRegistry } from '../tools/registry.js';
+import type { Message } from '../types.js';
+
+export interface ResolvedAgentOptions {
+    maxIterations: number;
+    llmTimeoutMs: number;
+    llmMaxRetries: number;
+    toolTimeoutMs: number;
+    signal?: AbortSignal;
+}
+
+export function resolveAgentOptions(
+    options: AgentOptions = {},
+): ResolvedAgentOptions {
+    // TODO 1：
+    // 解构 options 并设置默认值
+    //
+    // maxIterations = 10
+    // llmTimeoutMs = 60000
+    // llmMaxRetries = 2
+    // toolTimeoutMs = 10000
+    // signal
+    const { maxIterations = 10, llmTimeoutMs = 60000, llmMaxRetries = 2, toolTimeoutMs = 10000, signal } = options;
+
+    // TODO 2：
+    // 使用 isPositiveInteger 校验 maxIterations
+    // 异常：Invalid maxIterations: xxx
+    if (!isPositiveInteger(maxIterations)) {
+        throw new Error(`Invalid maxIterations: ${maxIterations}`);
+    }
+
+    // TODO 3：
+    // 使用 isValidDelay 校验 llmTimeoutMs
+    // 异常：Invalid llmTimeoutMs: xxx
+    if (!isValidDelay(llmTimeoutMs)) {
+        throw new Error(`Invalid llmTimeoutMs: ${llmTimeoutMs}`);
+    }
+
+    // TODO 4：
+    // 使用 isNonNegativeInteger 校验 llmMaxRetries
+    // 异常：Invalid llmMaxRetries: xxx
+    if (!isNonNegativeInteger(llmMaxRetries)) {
+        throw new Error(`Invalid llmMaxRetries: ${llmMaxRetries}`);
+
+    }
+
+    // TODO 5：
+    // 使用 isValidDelay 校验 toolTimeoutMs
+    // 异常：Invalid toolTimeoutMs: xxx
+    if (!isValidDelay(toolTimeoutMs)) {
+        throw new Error(`Invalid toolTimeoutMs: ${toolTimeoutMs}`);
+    }
+
+    // TODO 6：
+    // 返回归一化后的配置
+    return {
+        maxIterations,
+        llmMaxRetries,
+        llmTimeoutMs,
+        toolTimeoutMs,
+        signal
+    }
+}
+
+function shouldRetryLLMError(error: unknown): boolean {
+    // TODO 1:
+    // 判断是否为自研 TimeoutError
+    if (error instanceof TimeoutError) {
+        return true;
+    }
+
+    // TODO 2:
+    // 判断是否为 SDK APIConnectionError
+    if (error instanceof APIConnectionError) {
+        return true;
+    }
+
+    // TODO 3:
+    // 判断是否为 SDK APIError
+    // 根据 status 决定是否重试
+    if (error instanceof APIError) {
+        const { status } = error;
+
+        if (status === undefined) {
+            return false;
+        }
+
+        return status === 408 ||
+            status === 429 ||
+            (status >= 500 && status < 600);
+    }
+
+
+    // TODO 4:
+    // 其他未知异常默认不重试
+
+    return false;
+}
+
+
+export async function completeWithReliability(
+    llm: LLMClient,
+    options: Omit<ChatOptions, 'signal' | 'maxRetries'>,
+    config: {
+        timeoutMs: number;
+        maxRetries: number;
+        signal?: AbortSignal;
+    },
+): Promise<ChatCompletionMessage> {
+    const {
+        timeoutMs,
+        maxRetries,
+        signal: externalSignal,
+    } = config;
+
+    // TODO 1：
+    // 调用 retry()
+
+    // TODO 2：
+    // retry 的任务函数内部调用 withTimeout()
+
+    // TODO 3：
+    // withTimeout 的任务函数接收 internalSignal
+    //
+    // 调用 llm.complete({
+    //     ...options,
+    //     signal: internalSignal,
+    //     maxRetries: 0,
+    // })
+
+
+
+    // TODO 4：
+    // withTimeout 配置：
+    // timeoutMs
+    // signal: externalSignal
+
+    // TODO 5：
+    // retry 配置：
+    // maxRetries
+    // initialDelayMs: 500
+    // maxDelayMs: 5000
+    // signal: externalSignal
+    // shouldRetry: shouldRetryLLMError
+
+    // TODO 6：
+    // 返回执行结果
+    return retry(() => withTimeout(internalSignal => {
+        return llm.complete({
+            ...options,
+            signal: internalSignal,
+            maxRetries: 0
+        })
+    }, {
+        timeoutMs,
+        signal: externalSignal
+    }), {
+        maxRetries,
+        initialDelayMs: 500,
+        maxDelayMs: 5000,
+        signal: externalSignal,
+        shouldRetry: shouldRetryLLMError,
+    })
+}
+
+
+export async function executeToolCall(
+    registry: ToolRegistry,
+    toolCall: ChatCompletionMessageToolCall,
+    config: {
+        timeoutMs: number;
+        signal?: AbortSignal;
+    },
+): Promise<Message> {
+    const {
+        timeoutMs,
+        signal: externalSignal,
+    } = config;
+
+    // TODO 1：
+    // 检查 externalSignal
+    externalSignal?.throwIfAborted();
+
+    // TODO 2：
+    // 校验 toolCall.type === 'function'
+    // 不支持的类型直接抛出异常
+    if (toolCall.type !== 'function') {
+        throw new Error(`Unexpected tool call type: ${toolCall.type}`);
+    }
+
+
+    // TODO 3：
+    // 获取 name 和 rawArgs
+    // 输出工具调用日志
+    const { name, arguments: rawArgs } = toolCall.function;
+    console.log(
+        `[Tool Call] ${name}`,
+        rawArgs
+    );
+
+    let content: string;
+
+    try {
+        // TODO 4：
+        // 解析 JSON 参数，声明为 unknown
+        const args: unknown = JSON.parse(rawArgs);
+        // TODO 5（本轮重点）：
+        // 使用 withTimeout 包装 registry.execute
+        //
+        // withTimeout 的任务函数接收 internalSignal
+        //
+        // 调用：
+        // registry.execute(name, args, internalSignal)
+        //
+        // withTimeout 配置：
+        // timeoutMs
+        // signal: externalSignal
+        const rawResult = await withTimeout(internalSignal => registry.execute(name, args, internalSignal), {
+            timeoutMs,
+            signal: externalSignal
+        })
+
+        // TODO 6：
+        // 检查 externalSignal
+        externalSignal?.throwIfAborted();
+
+        // TODO 7：
+        // 序列化工具执行结果
+        // 拒绝 undefined 序列化结果
+        // 构造成功的 ToolExecutionResult
+        // 序列化赋值给 content
+        const serializedData = JSON.stringify(rawResult);
+        if (serializedData === undefined) {
+            throw new Error(`No result from tool: ${name}`);
+        }
+        const result: ToolExecutionResult = {
+            success: true,
+            data: JSON.parse(serializedData),
+        }
+        content = JSON.stringify(result);
+
+    } catch (error) {
+        // TODO 8（本轮重点）：
+        // 检查 externalSignal 是否取消
+        //
+        // 注意不是检查 internalSignal
+        externalSignal?.throwIfAborted();
+
+        // TODO 9：
+        // 构造失败的 ToolExecutionResult
+        // 序列化赋值给 content
+        const result: ToolExecutionResult = {
+            success: false,
+            error: (error instanceof Error ? error.message : String(error)),
+        };
+        content = JSON.stringify(result);
+    }
+
+    // TODO 10：
+    // 返回 Tool Message
+    // 保留 tool_call_id
+    return {
+        role: 'tool',
+        content,
+        tool_call_id: toolCall.id
+    }
+}
