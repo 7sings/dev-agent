@@ -67,11 +67,21 @@ describe('GraphAgentRuntime public contract', () => {
     it('matches legacy output, tool order and request history across multiple rounds', async () => {
         const run = async (legacy: boolean) => {
             const { agent, complete, execute } = setup(undefined, legacy);
-            complete.mockResolvedValueOnce(calls('a', 'b')).mockResolvedValueOnce(calls('c')).mockResolvedValueOnce(answer());
+            // Capture at invocation time: legacy appends to the same messages array.
+            const responses = [calls('a', 'b'), calls('c'), answer()];
+            const requests: Omit<Parameters<LLMClient['complete']>[0], 'signal'>[] = [];
+            complete.mockImplementation(async ({ signal: _signal, ...request }) => {
+                const response = responses[requests.length];
+                requests.push(structuredClone(request));
+                if (!response) throw new Error('Unexpected model call');
+                return response;
+            });
             const result = await agent.run(structuredClone(input));
+            // Independent assertion: neither implementation may see future messages.
+            expect(requests.map(request => request.messages.length)).toEqual([2, 5, 7]);
             return {
                 result,
-                requests: complete.mock.calls.map(([{ signal: _signal, ...request }]) => structuredClone(request)),
+                requests,
                 values: execute.mock.calls.map(([args]) => args.value),
             };
         };
