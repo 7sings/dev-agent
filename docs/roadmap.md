@@ -24,15 +24,15 @@
 |---|---|---|---|
 | 8 | LangGraph Fundamentals | State、Node、Edge、Reducer、Superstep、并行与 Streaming | 学习完成，部分测试待确认 |
 | 9 | Conditional Routing | 条件边、Command、循环、预算与 Mock Agent 错误恢复 | 完成 |
-| 10 | Graph-based Agent | 新增 GraphAgentRuntime，复用真实模型/工具，验证新旧行为与迁移边界 | 下一课 |
-| 11 | Persistence & Checkpoint | 持久化、thread、断点恢复 | 待开始 |
+| 10 | Graph-based Agent | 新增 GraphAgentRuntime，复用真实模型/工具，验证新旧行为与迁移边界 | 核心完成；新增正式测试待验收 |
+| 11 | Persistence & Checkpoint | 持久化、thread、断点恢复 | 下一课 |
 | 12 | Human-in-the-loop | 中断、审批、恢复 | 待开始 |
 | 13 | Subgraph & Subagent | 子图与多 Agent 协作 | 待开始 |
 | 14 | Integrated Practice | 整合、测试与复盘 | 待开始 |
 
 ## 第三周：Agent Capabilities（Day 15–21）
 
-MCP Server/Client、Skills、RAG、Context Engineering；重点理解如何将能力以可复用、安全的方式接入 Agent。具体逐日安排待定。
+MCP Server/Client、Skills、RAG、Context Engineering；重点理解如何将能力以可复用、安全的方式接入 Agent。具体逐日安排待定。Day 10 实际 Review 暴露当前轮工具链超预算：第三周 Context Engineering 重点增加当前轮安全压缩、工具结果预算、按行读取、重复探索检测与停止策略；Day 13 结合独立 Subagent 上下文探索，不能将 Checkpoint 等同于压缩。暂不改变课程编号。
 
 ## 第四周：Production Engineering（Day 22–28）
 
