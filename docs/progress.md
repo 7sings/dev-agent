@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-04。Day 1–10 核心学习完成；Day 10 GraphAgentRuntime、公共可靠性能力与 CLI 双 Runtime 集成完成。当前版本 Playground 81/81，原有正式 Vitest 435/435；新增 16 个 Graph 正式用例待本地验收，最终 typecheck/coverage 待确认。下一课 Day 11（先完成 Day 10 测试收尾）。完整 Skill Review 仍未完成：本次为当前轮上下文预算超限。
+更新日期：2026-12-04。Day 1–10 核心学习完成；GraphAgentRuntime、公共可靠性能力及 CLI 双 Runtime 集成完成。当前版本 Playground 81/81，正式 Vitest 22 文件 451/451，新增 Graph 专项 16/16；覆盖率已更新，最新 typecheck 输出未确认。下一课 Day 11。完整 Skill Review 仍未完成：当前轮上下文预算超限。
 
 ## 最新架构与接口
 
@@ -46,7 +46,7 @@
 
 ## 最新验证
 
-2026-12-04 学习者本地报告：Graph Loop 33/33（78.83ms），LLM Reliability 30/30（8278.82ms），Differential 18/18（361.85ms）；正式 Vitest 21 文件 435/435（514ms）。共 516 次通过，分次运行；另有早期单节点 13/13（23.70ms，已替换）。差分覆盖消息、模型请求、工具轨迹、预算/异常、超时；两个 Runtime 的模型和工具取消均保留原始 reason 对象身份。远程 main 源码已核对。最终 typecheck/coverage 未收到。新增 tests/core/graph-agent.test.ts 16 个正式用例（真实 Graph、Mock、Fake Timers），包括重试不重放工具、会话提交、超限后恢复、预算安全整数与并发；未运行，预期 22 文件/451 用例，不能计入已通过。
+2026-12-04 学习者本地报告：Graph Loop 33/33（78.83ms），LLM Reliability 30/30（8278.82ms），Differential 18/18（361.85ms）；正式 Vitest 21 文件 435/435（514ms）。共 516 次通过，分次运行；另有早期单节点 13/13（23.70ms，已替换）。差分覆盖消息、模型请求、工具轨迹、预算/异常、超时；两个 Runtime 的模型和工具取消均保留原始 reason 对象身份。远程 main 源码已核对。最终 typecheck 输出未收到。新增 tests/core/graph-agent.test.ts 16 个正式用例（真实 Graph、Mock、Fake Timers），包括重试不重放工具、会话提交、超限后恢复、预算安全整数与并发；首次 450/451，差分测试在 run 结束后复制 Mock 参数，legacy 的可变历史引用已增长；提交 d1083d6 改为调用时深拷贝并独立断言 [2,5,7]，不修改业务代码。复测 22 文件 451/451（710ms），Graph 专项 16/16（51ms）。覆盖率截图：Statements 94.06%、Branches 89.28%、Functions 96.07%、Lines 93.97%；agent 四项 100%；agent-support 95.45/90.32/100/95.23；graph-agent 92.06/82.75/100/92.06。覆盖率运行的独立测试计数与耗时未展示。
 
 真实 graph CLI：普通对话、目录查询、多轮取消机制分析（4 轮，最终估算 26184）、MCP project-info dependencies 成功；Skill 加载成功但完整审查未完成。Review 估算输入 5421/6081/10269/20042/26105，已裁剪 4 个历史轮次，第 6 轮在新增四个搜索结果后报 Model context is not enough（本地预算 26624，非 API 报错）。失败后可发起下一任务，第 3 轮 Ctrl+C 输出 Task cancelled；未实测退出/MCP 子进程关闭。具体见 learning/day10.md。
 
@@ -75,13 +75,13 @@ Day 7 Bonus 修复后 MCP Playground 10/10（17576.46ms），完整审查及退�
 - 本地未提交状态不可见；收尾后需 git pull 与 git status --short 确认。
 - Token 估算存在误差；32K 是本地预算非模型规格，输出预留尚未绑定 API 参数；当前任务超限直接失败，无压缩或工具结果摘要。
 - 完整历史持续增长；无持久化、并发会话控制或完整 tool_call_id 协议验证。
-- LLMClient 覆盖低；agent 第 64、98 行、session 第 96 行、reliability 第 144 行分支未完全覆盖（报告行号）；typecheck 不含 tests，覆盖率含 helper。agent.ts / graph-agent.ts 存在无用 import、已完成 TODO 等清理项；不影响本次已报告运行结果。
+- LLMClient 覆盖低（12/0/25/12）；agent-support 第 112、215 行，graph-agent 第 187、323、350、364、422 行，session 第 96 行、reliability 第 144 行尚有未覆盖项（12-04 报告行号）；typecheck 不含 tests，覆盖率含 helper。agent.ts / graph-agent.ts 存在无用 import、已完成 TODO 等清理项；不影响本次已报告运行结果。
 - 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
 ## 下一任务：Day 11 — Persistence & Checkpoint
 
-先 git pull、git status --short；运行 npm run typecheck、npm test、npm run test:coverage，确认新增 graph-agent.test.ts 与完整回归，按真实结果补充文档。不要将 451 个预期测试写成已通过。
+先 git pull、git status --short；正式回归与覆盖率已验收，补确认 npm run typecheck（src 范围）。
 
 之后读取最新 graph-agent.ts、session.ts 及 LangGraph Checkpoint 接口，讨论 thread_id、状态保存与恢复、隔离、序列化、节点重放和外部副作用边界；先用独立 Playground 验证，再考虑接入真实 Runtime。继续保留 legacy 默认。Day 13 Subagent 及第三周 Context Engineering 结合真实 Review 失败：当前轮安全压缩、工具结果预算、按行读取、探索去重与停止条件。Checkpoint 本身不解决 Token 超限。未实现的能力不得写成完成。
 
