@@ -26,7 +26,7 @@
 | Tool Reliability & Differential | 18/18 | 361.85ms |
 | 原有正式 Vitest（21 文件） | 435/435 | 514ms |
 
-当前版本 81 个 Playground 用例与 435 个正式用例合计 516 次通过，分次运行，不包含早期 13 个。差分比较结果、请求快照、工具执行顺序、错误类型与文案；另断言业务预期。模型/工具取消均验证原始 reason 对象身份及底层感知（各两个 Runtime）。未收到 Day 10 最终 typecheck 或覆盖率报告。
+当前版本 81 个 Playground 用例与 435 个正式用例合计 516 次通过，分次运行，不包含早期 13 个。差分比较结果、请求快照、工具执行顺序、错误类型与文案；另断言业务预期。模型/工具取消均验证原始 reason 对象身份及底层感知（各两个 Runtime）。最终正式回归及覆盖率见下方收尾记录；Day 10 最终 typecheck 输出仍未收到。
 
 ## 真实 CLI（AGENT_RUNTIME=graph）
 
@@ -45,6 +45,18 @@ CLI 本地预算 32768 - 4096 - 2048 = 26624（含工具 Schema），不是模�
 
 ## 收尾与测试策略
 
-已对远程 main 的 Runtime、公共模块、CLI、Session 与现有测试进行静态核对。新增 tests/core/graph-agent.test.ts，16 个正式 Vitest 用例：接口/消息、差分与工具顺序、预算边界、并发隔离、重试不重放工具、局部超时、取消原因及历史提交、当前轮超限和恢复。使用真实 Graph 与 Mock LLM/工具、固定成本估算器，Fake Timers 验证部分可靠性行为；不请求真实网络。新增测试尚未本地运行，预期正式回归 22 文件/451 用例。原有测试保留。源码仍有已完成 TODO、无用 import、重复默认值等非阻塞清理项；未修改业务实现。
+已对远程 main 的 Runtime、公共模块、CLI、Session 与现有测试进行静态核对。新增 tests/core/graph-agent.test.ts，16 个正式 Vitest 用例：接口/消息、差分与工具顺序、预算边界、并发隔离、重试不重放工具、局部超时、取消原因及历史提交、当前轮超限和恢复。使用真实 Graph 与 Mock LLM/工具、固定成本估算器，Fake Timers 验证部分可靠性行为；不请求真实网络。新增测试首次 450/451：差分测试在执行结束后复制 Mock 参数，而 legacy 使用同一可变消息数组。修复提交 d1083d6 在调用时深拷贝请求并断言消息长度 [2,5,7]，不降低比较标准。复测 22 文件 451/451（710ms），Graph 专项 16/16（51ms），当前版本正式及 Playground 合计 532 次通过（分次运行）。
 
-下一步：git pull；运行 npm run typecheck、npm test、npm run test:coverage；新增正式测试通过后记录真实结果。Day 11 Persistence & Checkpoint，继续保留 legacy，并讨论持久化状态、thread、恢复与副作用重放边界。
+### 最终覆盖率（2026-12-04）
+
+| 模块 | Statements | Branches | Functions | Lines |
+|---|---:|---:|---:|---:|
+| All files | 94.06% | 89.28% | 96.07% | 93.97% |
+| agent.ts | 100% | 100% | 100% | 100% |
+| agent-support.ts | 95.45% | 90.32% | 100% | 95.23% |
+| graph-agent.ts | 92.06% | 82.75% | 100% | 92.06% |
+| llm.ts | 12% | 0% | 25% | 12% |
+
+报告包含 tests/helpers；覆盖率运行的测试计数及耗时未在截图展示。agent-support 未覆盖行 112、215；graph-agent 未覆盖行 187、323、350、364、422。不为覆盖率强行访问私有节点，后续优先补 SDK 边界测试及真实业务风险。原有测试保留。源码仍有已完成 TODO、无用 import、重复默认值等非阻塞清理项；未修改业务实现。
+
+下一步：git pull；正式测试与覆盖率已记录，补确认 npm run typecheck。Day 11 Persistence & Checkpoint，继续保留 legacy，并讨论持久化状态、thread、恢复与副作用重放边界。
