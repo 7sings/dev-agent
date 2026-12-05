@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-04。Day 1–10 核心学习完成；GraphAgentRuntime、公共可靠性能力及 CLI 双 Runtime 集成完成。当前版本 Playground 81/81，正式 Vitest 22 文件 451/451，新增 Graph 专项 16/16；覆盖率已更新，最新 typecheck 输出未确认。下一课 Day 11。完整 Skill Review 仍未完成：当前轮上下文预算超限。
+更新日期：2026-12-05。Day 1–11 学习完成；Day 11 独立 Checkpoint、Recovery/Replay、SQLite 跨进程持久化与任务生命周期实验完成，43/43 Playground；正式 Vitest 22 文件 451/451，typecheck 通过（收尾修复前）。正式 GraphAgentRuntime 尚未接入持久化，legacy 默认不变。下一课 Day 12 HITL。完整 Skill Review 仍受当前轮上下文预算限制。
 
 ## 最新架构与接口
 
@@ -44,7 +44,17 @@
 - agent-support.ts：resolveAgentOptions、completeWithReliability、executeToolCall；两种 Runtime 共用参数、模型 retry(withTimeout)、工具 withTimeout 及错误协议，重试不增加逻辑迭代、不自动重试工具。Graph z.custom<Message> 不做完整协议验证。
 - CLI AGENT_RUNTIME=legacy（默认）/graph，非法值拒绝；共享 Registry、MCP、Skills、ContextManager，180s 模型超时不变。未修改 Checkpoint/HITL/Subagent。
 
+## Day 11 新增架构（独立 Playground）
+
+- langgraph-checkpoint.ts：MemorySaver、Thread 隔离、ReducedValue；getState/getStateHistory、checkpoint_id、parentConfig。单节点 Graph 三次 invoke 实测九个快照，step -1 至 7；不泛化快照数量。
+- langgraph-recovery.ts：prepare → execute → finalize；失败后 invoke(null, config) 跳过已完成节点，失败节点重放。外部写入两次而成功日志一次；历史 Replay 保留原快照。Checkpoint 非事务、非 exactly-once。
+- langgraph-persistence.ts：SqliteSaver（新增依赖 ^1.1.1），CHECKPOINT_DB_PATH 默认 ./checkpoints.sqlite；start/resume + taskId，重复启动/未知或已完成任务恢复拒绝；仅串行保护。默认 DB 及 wal/shm 已忽略。测试用独立临时目录、spawnSync、15s 超时、1MiB 输出、finally 清理。
+- 设计未实现：任务级 thread_id=taskId，ChatSession 保留成功历史所有权；startTask/resumeTask/getTaskState 候选接口，保留 run；恢复重新注入运行时依赖及取消信号，持久化预算/配置版本；baseVersion 乐观锁防止旧任务覆盖新会话，跨进程需持久化和原子 CAS，冲突保留结果。副作用幂等键需外部系统支持。
+
 ## 最新验证
+
+2026-12-05 学习者本地：Checkpoint 14/14（32.71ms）、Recovery 15/15（33.10ms）、Persistence 14/14（7625.09ms）；合计 43/43，正式 Vitest 22 文件 451/451（625ms），npx tsc --noEmit 通过。干净 SQLite 跨进程 PID 24532/24552，恢复 prepare=0、execute=1、finalize=1，最终 next=[]。第一次复用旧 Thread 出现历史污染，后清库验证；自动化验证生命周期保护。Persistence 首次 8/14，六个 resume 缺 TEST_RESULT，统一输出后通过。远程变更仅四个 Playground、依赖及 .gitignore，无核心 Runtime 或数据库文件新增。收尾提交 df73d66、3d44b17：预期异常过滤、历史迭代提前退出、删除重复判断/未用 import、子进程诊断。上述测试为修复前，待 pull 后复跑 Persistence/typecheck；未独立执行，未重测覆盖率，不新增正式测试。详见 learning/day11.md。
+
 
 2026-12-04 学习者本地报告：Graph Loop 33/33（78.83ms），LLM Reliability 30/30（8278.82ms），Differential 18/18（361.85ms）；正式 Vitest 21 文件 435/435（514ms）。共 516 次通过，分次运行；另有早期单节点 13/13（23.70ms，已替换）。差分覆盖消息、模型请求、工具轨迹、预算/异常、超时；两个 Runtime 的模型和工具取消均保留原始 reason 对象身份。远程 main 源码已核对。最终 typecheck 输出未收到。新增 tests/core/graph-agent.test.ts 16 个正式用例（真实 Graph、Mock、Fake Timers），包括重试不重放工具、会话提交、超限后恢复、预算安全整数与并发；首次 450/451，差分测试在 run 结束后复制 Mock 参数，legacy 的可变历史引用已增长；提交 d1083d6 改为调用时深拷贝并独立断言 [2,5,7]，不修改业务代码。复测 22 文件 451/451（710ms），Graph 专项 16/16（51ms）。覆盖率截图：Statements 94.06%、Branches 89.28%、Functions 96.07%、Lines 93.97%；agent 四项 100%；agent-support 95.45/90.32/100/95.23；graph-agent 92.06/82.75/100/92.06。覆盖率运行的独立测试计数与耗时未展示。
 
@@ -79,12 +89,10 @@ Day 7 Bonus 修复后 MCP Playground 10/10（17576.46ms），完整审查及退�
 - 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
-## 下一任务：Day 11 — Persistence & Checkpoint
+## 下一任务：Day 12 — Human-in-the-loop
 
-先 git pull、git status --short；正式回归与覆盖率已验收，补确认 npm run typecheck（src 范围）。
-
-之后读取最新 graph-agent.ts、session.ts 及 LangGraph Checkpoint 接口，讨论 thread_id、状态保存与恢复、隔离、序列化、节点重放和外部副作用边界；先用独立 Playground 验证，再考虑接入真实 Runtime。继续保留 legacy 默认。Day 13 Subagent 及第三周 Context Engineering 结合真实 Review 失败：当前轮安全压缩、工具结果预算、按行读取、探索去重与停止条件。Checkpoint 本身不解决 Token 超限。未实现的能力不得写成完成。
+先 git pull、git status --short；复跑 npx tsx src/playground/langgraph-persistence-test.ts 与 npx tsc --noEmit，确认收尾修复。Day 12 从独立 interrupt/Command resume、审批与恢复实验开始，再结合 Day 11 设计正式任务接口；保持 legacy 默认。尚未验证强杀恢复、同 taskId 多进程竞争、数据库关闭/权限、配置兼容与实际会话持久化。真实 Review 当前轮超限待第三周 Context Engineering，Day 13 Subagent 可探索独立上下文；Checkpoint 不解决 Token 超限。
 
 新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。Skill 效率软约束尚未修改，不能替代硬预算。
 
-教学约定见 ../AGENTS.md；历史见 learning/day07.md、day08.md、day09.md、day10.md。延续代码骨架/TODO、互动题、学习者亲写核心、AI Review 与测试；一次一个 Task。
+教学约定见 ../AGENTS.md；历史见 learning/day07.md、day08.md、day09.md、day10.md、day11.md。延续代码骨架/TODO、互动题、学习者亲写核心、AI Review 与测试；一次一个 Task。
