@@ -18,3 +18,7 @@ dist/
 
 # Test coverage
 coverage/
+
+checkpoints.sqlite
+checkpoints.sqlite-wal
+checkpoints.sqlite-shm
