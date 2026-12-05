@@ -25,8 +25,8 @@
 | 8 | LangGraph Fundamentals | State、Node、Edge、Reducer、Superstep、并行与 Streaming | 学习完成，部分测试待确认 |
 | 9 | Conditional Routing | 条件边、Command、循环、预算与 Mock Agent 错误恢复 | 完成 |
 | 10 | Graph-based Agent | 新增 GraphAgentRuntime，复用真实模型/工具，验证新旧行为与迁移边界 | 完成；正式测试 451/451，Review 待优化 |
-| 11 | Persistence & Checkpoint | 持久化、thread、断点恢复 | 下一课 |
-| 12 | Human-in-the-loop | 中断、审批、恢复 | 待开始 |
+| 11 | Persistence & Checkpoint | Thread、历史快照、失败恢复、Replay、SQLite 跨进程恢复、任务生命周期 | 学习完成，43/43 Playground；正式接入待后续 |
+| 12 | Human-in-the-loop | 中断、审批、恢复；结合 Day 11 讨论统一任务接口 | 下一课 |
 | 13 | Subgraph & Subagent | 子图与多 Agent 协作 | 待开始 |
 | 14 | Integrated Practice | 整合、测试与复盘 | 待开始 |
 
