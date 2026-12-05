@@ -5,7 +5,6 @@ import {
     StateGraph,
     START,
     END,
-    MemorySaver,
 } from '@langchain/langgraph';
 
 import { z } from 'zod';
@@ -143,8 +142,10 @@ async function hasCheckpoint(): Promise<boolean> {
     // 使用 graph.getStateHistory(config)
     // 如果存在任意一个历史快照，返回 true
     // 否则返回 false
-    const snapshot = graph.getStateHistory(config);
-    return !!(await snapshot.next()).value
+    for await (const _ of graph.getStateHistory(config)) {
+        return true;
+    }
+    return false;
 }
 
 
@@ -191,6 +192,9 @@ async function main() {
                 config
             )
         } catch (error) {
+            if (!(error instanceof Error) || error.message !== 'Simulated tool failure') {
+                throw error;
+            }
             console.error('Error occurred:', error);
         }
         const snapshot = await graph.getState(config);
@@ -222,10 +226,6 @@ async function main() {
         // TODO 7:
         // 检查是否存在待执行节点
         // 如果没有，拒绝恢复
-        if (!stateSnapshot.next.length) {
-            console.error('No pending tasks to recover');
-            return;
-        }
         // TODO 8:
         // await graph.invoke(null, config)
         // 输出恢复后的结果
