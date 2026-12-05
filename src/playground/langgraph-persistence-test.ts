@@ -120,7 +120,11 @@ function expectSuccess(
 
     assert.ok(
         processResult.result,
-        'Missing TEST_RESULT output'
+        [
+            'Missing TEST_RESULT output',
+            `stdout:\n${processResult.stdout}`,
+            `stderr:\n${processResult.stderr}`,
+        ].join('\n')
     );
 
     return processResult.result;
