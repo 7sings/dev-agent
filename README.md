@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 10 / 28（GraphAgentRuntime 与 CLI 双 Runtime 集成完成；完整 Skill 审查仍受当前轮上下文预算限制；正式 Vitest 451/451 通过）**
+**当前进度：Day 11 / 28（Checkpoint、Replay 与 SQLite 跨进程恢复 Playground 完成；正式 Runtime 尚未接入持久化；正式 Vitest 451/451）**
 
 ## 功能
 
@@ -39,6 +39,7 @@
 - [x] LangGraph 基础工作流、Reducer、并行与三种 Streaming Mode（Playground）
 - [x] LangGraph 条件路由、循环、Command 与错误恢复 Mock Agent Loop（Playground）
 - [x] GraphAgentRuntime：真实模型/工具图编排、公共可靠性能力、CLI Runtime 切换
+- [x] LangGraph Checkpoint、Thread 隔离、失败恢复、历史 Replay、SQLite 跨进程恢复与任务生命周期保护（Playground）
 - [x] Vitest 自动化单元测试
 - [x] V8 测试覆盖率统计
 
@@ -49,7 +50,7 @@
 - [ ] 真实 Tokenizer / Usage 校准与输出长度限制
 - [ ] Context Compaction、当前任务工具结果预算、按行读取与重复探索控制
 - [ ] 会话持久化
-- [ ] Checkpoint 与任务恢复
+- [ ] 正式 GraphAgentRuntime Checkpoint 与任务恢复
 - [ ] Human-in-the-loop
 - [ ] MCP 权限白名单、取消透传、分页与生命周期加固
 - [ ] Skills 多目录、动态注册及上下文同步
@@ -77,6 +78,7 @@
 | MCP SDK | stdio 协议、Server / Client 与工具发现 |
 | gray-matter | Skill Markdown Frontmatter 解析 |
 | LangGraph | 状态图、GraphAgentRuntime 编排与流式事件实验 |
+| SQLite / SqliteSaver | Checkpoint 磁盘持久化实验 |
 | Vitest | 自动化单元测试 |
 | V8 Coverage | 测试覆盖率统计 |
 
@@ -125,7 +127,11 @@ dev-agent/
 │   │   ├── langgraph-agent.ts
 │   │   ├── graph-agent-runtime.ts
 │   │   ├── graph-agent-reliability.ts
-│   │   └── graph-agent-differential.ts
+│   │   ├── graph-agent-differential.ts
+│   │   ├── langgraph-checkpoint.ts
+│   │   ├── langgraph-recovery.ts
+│   │   ├── langgraph-persistence.ts
+│   │   └── langgraph-persistence-test.ts
 │   ├── types.ts
 │   └── index.ts
 ├── skills/
@@ -177,7 +183,8 @@ dev-agent/
 │       ├── day07-bonus.md
 │       ├── day08.md
 │       ├── day09.md
-│       └── day10.md
+│       ├── day10.md
+│       └── day11.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -432,7 +439,20 @@ npx tsx src/playground/graph-agent-reliability.ts
 npx tsx src/playground/graph-agent-differential.ts
 ```
 
-### 9. 类型检查
+### 9. Checkpoint 与 Persistence 实验
+
+```bash
+npx tsx src/playground/langgraph-checkpoint.ts
+npx tsx src/playground/langgraph-recovery.ts
+npx tsx src/playground/langgraph-persistence-test.ts
+# 手动跨进程实验：每次新任务使用未用过的 taskId
+npx tsx src/playground/langgraph-persistence.ts start demo-task-1
+npx tsx src/playground/langgraph-persistence.ts resume demo-task-1
+```
+
+默认数据库为 ./checkpoints.sqlite；可通过 CHECKPOINT_DB_PATH 指定路径。自动化测试独立创建临时数据库并清理，不接触日常数据库。
+
+### 10. 类型检查
 
 ```bash
 npx tsc --noEmit
@@ -525,6 +545,8 @@ npm run test:coverage
 ```
 
 ### 测试结果
+
+Day 11 本地报告（2026-12-05，收尾修复前）：Checkpoint 14/14（32.71ms）、Recovery 15/15（33.10ms）、Persistence 14/14（7625.09ms），共 43/43 Playground；正式 Vitest 22 文件 451/451（625ms），npx tsc --noEmit 通过。收尾仅修复 Playground 异常处理、历史迭代及测试诊断，待复测；未新增正式测试或重新运行覆盖率。
 
 Day 10 本地报告（2026-12-04）：正式 Vitest 22 文件、451/451（710ms），新增 Graph 专项 16/16（51ms）；Graph Loop 33/33（78.83ms）、LLM 可靠性 30/30（8278.82ms）、工具可靠性及差分 18/18（361.85ms），共 81 个当前版本 Playground 用例，另计早期单节点 13/13。新增差分测试首次因 Mock 参数引用在调用结束后才复制而失败（450/451），提交 d1083d6 改为调用时快照并断言每轮消息数，复测全过。Day 10 最新 typecheck 输出未确认；覆盖率见下表。
 
@@ -677,6 +699,7 @@ CLI
 | Day 8：LangGraph Fundamentals | 学习完成，部分测试待确认 | [学习日记](docs/learning/day08.md) |
 | Day 9：Conditional Routing | 完成，73/73 Playground | [学习日记](docs/learning/day09.md) |
 | Day 10：Graph-based Agent | 核心完成，正式测试 451/451，Review 待优化 | [学习日记](docs/learning/day10.md) |
+| Day 11：Persistence & Checkpoint | Playground 43/43，正式接入待后续 | [学习日记](docs/learning/day11.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -688,7 +711,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 ## 当前局限
 
-- GraphAgentRuntime 已集成真实模型/工具与 CLI；默认仍为 legacy。尚无 Checkpoint、HITL、Subagent 或流式工具调用。节点失败不会回滚外部工具副作用。
+- GraphAgentRuntime 已集成真实模型/工具与 CLI；默认仍为 legacy。正式 Runtime 尚无 Checkpoint、HITL、Subagent 或流式工具调用；SQLite 持久化已在独立 Playground 验证，尚无多进程互斥、持久化会话版本或工具幂等性保障。节点失败不会回滚外部工具副作用。
 
 - MCP Adapter 未向 callTool 透传 Signal；仅有调用前后检查。CLI 已将初始化纳入 MCP 关闭保护；关闭结果未检查，部分注册未回滚。
 - MCP 工具无白名单、最终名称约束及分页；全量工具 Schema 占用上下文。第三方包未锁定版本，MCP 并非安全沙箱。
