@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-05。Day 1–11 学习完成；Day 11 独立 Checkpoint、Recovery/Replay、SQLite 跨进程持久化与任务生命周期实验完成，43/43 Playground；正式 Vitest 22 文件 451/451，typecheck 通过（收尾修复前）。正式 GraphAgentRuntime 尚未接入持久化，legacy 默认不变。下一课 Day 12 HITL。完整 Skill Review 仍受当前轮上下文预算限制。
+更新日期：2026-12-06。Day 1–12 核心学习完成；Day 12 独立 Interrupt、Approval、Modify、多次中断、SQLite HITL 及统一任务接口设计完成。学习者报告 125/125（分次运行）和全量回归无问题；本日具体 Vitest 数量/耗时及单独 typecheck 输出未提供。收尾修复已提交，待 pull 后复测。正式 GraphAgentRuntime 无 Checkpoint/HITL，legacy 默认不变。下一课 Day 13 Subgraph & Subagent。完整 Skill Review 仍受当前轮上下文预算限制。
 
 ## 最新架构与接口
 
@@ -51,7 +51,19 @@
 - langgraph-persistence.ts：SqliteSaver（新增依赖 ^1.1.1），CHECKPOINT_DB_PATH 默认 ./checkpoints.sqlite；start/resume + taskId，重复启动/未知或已完成任务恢复拒绝；仅串行保护。默认 DB 及 wal/shm 已忽略。测试用独立临时目录、spawnSync、15s 超时、1MiB 输出、finally 清理。
 - 设计未实现：任务级 thread_id=taskId，ChatSession 保留成功历史所有权；startTask/resumeTask/getTaskState 候选接口，保留 run；恢复重新注入运行时依赖及取消信号，持久化预算/配置版本；baseVersion 乐观锁防止旧任务覆盖新会话，跨进程需持久化和原子 CAS，冲突保留结果。副作用幂等键需外部系统支持。
 
+## Day 12 新增架构（独立 Playground）
+
+- langgraph-interrupt.ts：MemorySaver、prepare/askHuman/finalize；interrupt 返回请求，Command.resume 重放节点，最终计数 1/2/1；logs 只提交成功节点更新。模块导入不自动执行实验。
+- langgraph-approval.ts：read_file allow/write_file review/未知 deny；审批与执行分离，approve/reject 枚举、正向 canExecute；基础真值表 12 项并入 approval-test，Graph 测试 18 项，共 30 项。基础实验仅验证 State 权限/决策组合，不保证可信策略。
+- langgraph-approval-modify.ts：strict union approve/reject/modify，完整替换 args，保留原始 toolCall，effectiveToolCall 保存校验后新对象；执行前重新计算工具名策略、校验决策、候选存在/id/name/严格参数。未实现实际参数审批绑定、真实文件访问或副作用。拒绝与异常分离。
+- langgraph-multiple-interrupts.ts：姓名/年龄同节点两次 interrupt，三次 invoke 计数 3/3/2/2/1/1；第一次恢复 Alice 仅局部变量，State.name undefined，前两次 checkpoint_id/step=0 相同；第二次暂停 next=[] 但 tasks 有 interrupts，不能仅用 next 判终态；最后 Alice/28 一次提交。保持调用顺序确定；name State optional，节点 trim 后 min。
+- langgraph-hitl-persistence.ts：SqliteSaver、HITL_DB_PATH 默认 ./hitl-checkpoints.sqlite；start/status/resume；历史判断存在，interrupt 优先于 error，再检查 next/tasks 与业务终态；其他 pending。CLI 先校验输入，状态查询不执行节点；恢复只重放审批节点；工具 Mock，权限执行前重算，单数 toolCall payload（旧 DB 请求未迁移）。测试独立临时 DB、spawnSync、15s 超时、1MiB 输出、TEST_RESULT、finally 清理。
+- Task 5 设计（未实现）：保留 AgentRunner.run；PersistentAgentRunner 候选 startTask/resumeTask/retryTask/getTaskState；completed/waiting_for_human/failed 结果，查询另含 pending/not_found；审批绑定具体请求及可信记录，失败恢复与审批恢复分开，拒绝工具可反馈 tool message，避免重复请求绕过。Checkpoint 保存任务工作消息，ChatSession 成功后提交，单 Session 单未完成任务为当前建议，未来持久化原子版本 CAS。多工具队列、预算、依赖重建待设计。
+
 ## 最新验证
+
+2026-12-06 学习者本地（收尾前）：Interrupt 15/15 20.29ms、Permission 12/12 1.31ms、Approval 18/18 33.55ms、Modify 33/33 42.07ms、Multiple Interrupts 23/23 40.12ms、Persistent HITL 24/24 14544.36ms；合计 125/125，分次耗时 14681.70ms。Approval 首次 17/18 字段复数问题；Modify 首次 32/33 伪造 allow；Multiple 首次 22/23 空白姓名，均修复复测通过。跨进程 PID 37100/37246/37400/37544/37694，status 不执行节点，approve 0/1/1/0、reject 0/1/0/1；非法输入前后可观察 checkpoint/interrupt/State 相同，后续合法批准测试通过。学习者报告回归无问题；本日具体 Vitest 数/耗时、独立 typecheck 输出未提供；未重测覆盖率。远程变更仅十个 Playground/测试文件及 .gitignore，无 DB、依赖或核心模块变动。收尾提交 70b5855、f961d95、7845157、c74eabf、37cdd9d：消除导入副作用、迁入真值表、恢复 optional、持久化权限与协议一致性及清理。收尾后五脚本目标 125 项，尚未运行。详见 learning/day12.md。
+
 
 2026-12-05 学习者本地：Checkpoint 14/14（32.71ms）、Recovery 15/15（33.10ms）、Persistence 14/14（7625.09ms）；合计 43/43，正式 Vitest 22 文件 451/451（625ms），npx tsc --noEmit 通过。干净 SQLite 跨进程 PID 24532/24552，恢复 prepare=0、execute=1、finalize=1，最终 next=[]。第一次复用旧 Thread 出现历史污染，后清库验证；自动化验证生命周期保护。Persistence 首次 8/14，六个 resume 缺 TEST_RESULT，统一输出后通过。远程变更仅四个 Playground、依赖及 .gitignore，无核心 Runtime 或数据库文件新增。收尾提交 df73d66、3d44b17：预期异常过滤、历史迭代提前退出、删除重复判断/未用 import、子进程诊断。上述测试为修复前，待 pull 后复跑 Persistence/typecheck；未独立执行，未重测覆盖率，不新增正式测试。详见 learning/day11.md。
 
@@ -89,10 +101,6 @@ Day 7 Bonus 修复后 MCP Playground 10/10（17576.46ms），完整审查及退�
 - 无整体 Deadline、Jitter、Retry-After、429 额度细分及工具幂等性保障；普通/流式聊天未接入自研可靠性，无流式工具调用。取消检查点较分散；非协作任务可能继续运行，失败不提交历史不等于外部工具副作用回滚。
 - 文件访问不是生产沙箱，存在竞态及敏感信息识别不足；模型可能误判权限或依赖，工具描述仍可优化。避免日志泄露敏感参数及文件内容。
 
-## 下一任务：Day 12 — Human-in-the-loop
+## 下一任务：Day 13 — Subgraph & Subagent
 
-先 git pull、git status --short；复跑 npx tsx src/playground/langgraph-persistence-test.ts 与 npx tsc --noEmit，确认收尾修复。Day 12 从独立 interrupt/Command resume、审批与恢复实验开始，再结合 Day 11 设计正式任务接口；保持 legacy 默认。尚未验证强杀恢复、同 taskId 多进程竞争、数据库关闭/权限、配置兼容与实际会话持久化。真实 Review 当前轮超限待第三周 Context Engineering，Day 13 Subagent 可探索独立上下文；Checkpoint 不解决 Token 超限。
-
-新增技术债：搜索先缓冲后解析，宽泛查询可能提前超限；kill 不确认退出；原始字节计数、流式提前停止、分页、Playground 噪声、按行读取、日志分级、生产沙箱待优化。Skill 效率软约束尚未修改，不能替代硬预算。
-
-教学约定见 ../AGENTS.md；历史见 learning/day07.md、day08.md、day09.md、day10.md、day11.md。延续代码骨架/TODO、互动题、学习者亲写核心、AI Review 与测试；一次一个 Task。
+先 git pull，复跑五个 Day 12 Playground 测试脚本（15/30/33/23/24，目标 125 项），npx tsc --noEmit、npx vitest run、git status --short；记录收尾后实际结果。Day 13 从独立子图、父子 State 边界、子 Agent 独立上下文与任务委派开始，保持一次一个 Task、学习者编写核心代码。结合真实 Review 超预算探索独立上下文；Checkpoint 不解决 Token 超限。正式 Runtime 默认 legacy，持久化/HITL 尚未接入。审批绑定、并发互斥、宕机恢复、外部幂等性、会话版本 CAS、审批协议迁移待后续。
