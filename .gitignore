@@ -22,3 +22,7 @@ coverage/
 checkpoints.sqlite
 checkpoints.sqlite-wal
 checkpoints.sqlite-shm
+
+hitl-checkpoints.sqlite
+hitl-checkpoints.sqlite-wal
+hitl-checkpoints.sqlite-shm
