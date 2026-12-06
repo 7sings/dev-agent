@@ -4,6 +4,8 @@ import { Command } from '@langchain/langgraph';
 
 import {
     graph,
+    executeTool,
+    type State,
     getToolExecutionCount,
     resetToolExecutionCount,
 } from './langgraph-approval';
@@ -414,6 +416,46 @@ tests.push({
         assert.deepEqual(before.config, after.config);
     },
 });
+
+// Permission enforcement truth table (migrated from the original demo).
+const permissions = ['allow', 'review', 'deny', undefined] as const;
+const decisions = ['approve', 'reject', undefined] as const;
+const expected = [
+    [true, true, true],
+    [true, false, false],
+    [false, false, false],
+    [false, false, false],
+] as const;
+
+for (const [i, permission] of permissions.entries()) {
+    for (const [j, decision] of decisions.entries()) {
+        const allowed = expected[i]?.[j];
+        assert.notEqual(allowed, undefined);
+        tests.push({
+            name: `permission=${permission}, decision=${decision}`,
+            run() {
+                const state: State = {
+                    toolCall: writeToolCall,
+                    permission,
+                    decision,
+                    status: 'pending',
+                    result: undefined,
+                    logs: [],
+                };
+                if (allowed) {
+                    assert.equal(executeTool(state).status, 'executed');
+                    assert.equal(getToolExecutionCount(), 1);
+                } else {
+                    assert.throws(
+                        () => executeTool(state),
+                        /No permission to execute tool/
+                    );
+                    assert.equal(getToolExecutionCount(), 0);
+                }
+            },
+        });
+    }
+}
 
 // ==============================
 // Test Runner
