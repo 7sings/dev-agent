@@ -315,87 +315,6 @@ async function experiment(toolCall: z.infer<typeof ToolCallSchema>, taskId: stri
 // await experiment(unknownToolCall, 'task-4');
 
 
-// import assert from 'node:assert/strict';
-
-// const permissionCases: {
-//     permission: State['permission'];
-//     decision: State['decision'];
-//     allowed: boolean;
-// }[] = [
-//         { permission: 'allow', decision: undefined, allowed: true },
-//         { permission: 'allow', decision: 'approve', allowed: true },
-//         { permission: 'allow', decision: 'reject', allowed: true },
-
-//         { permission: 'review', decision: undefined, allowed: false },
-//         { permission: 'review', decision: 'approve', allowed: true },
-//         { permission: 'review', decision: 'reject', allowed: false },
-
-//         { permission: 'deny', decision: undefined, allowed: false },
-//         { permission: 'deny', decision: 'approve', allowed: false },
-//         { permission: 'deny', decision: 'reject', allowed: false },
-
-//         { permission: undefined, decision: undefined, allowed: false },
-//         { permission: undefined, decision: 'approve', allowed: false },
-//         { permission: undefined, decision: 'reject', allowed: false },
-//     ];
-
-// let passed = 0;
-// let failed = 0;
-
-// const startedAt = performance.now();
-
-// console.log('\n🧪 Permission Enforcement Tests\n');
-
-// for (const { permission, decision, allowed } of permissionCases) {
-//     toolExecutionCount = 0;
-
-//     const state: State = {
-//         toolCall: writeToolCall,
-//         permission,
-//         decision,
-//         status: 'pending',
-//         logs: [],
-//         result: ''
-//     };
-
-//     const name =
-//         `permission=${permission}, decision=${decision}`;
-
-//     try {
-//         if (allowed) {
-//             const result = executeTool(state);
-
-//             assert.equal(result.status, 'executed');
-//             assert.equal(toolExecutionCount, 1);
-//         } else {
-//             assert.throws(
-//                 () => executeTool(state),
-//                 /No permission to execute tool/
-//             );
-
-//             assert.equal(toolExecutionCount, 0);
-//         }
-
-//         passed++;
-//         console.log(`✅ ${name}`);
-//     } catch (error) {
-//         failed++;
-//         console.error(`❌ ${name}`);
-//         console.error(error);
-//     }
-// }
-
-// console.log('\n========== Test Summary ==========');
-// console.log(`Total:  ${passed + failed}`);
-// console.log(`Passed: ${passed}`);
-// console.log(`Failed: ${failed}`);
-// console.log(`Time:   ${(performance.now() - startedAt).toFixed(2)}ms`);
-// console.log('==================================');
-
-// if (failed > 0) {
-//     process.exitCode = 1;
-// }
-
 function getToolExecutionCount() {
     return toolExecutionCount;
 }
@@ -410,3 +329,4 @@ export {
     getToolExecutionCount,
     resetToolExecutionCount,
 };
+export type { State };
