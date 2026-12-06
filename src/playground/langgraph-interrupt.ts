@@ -7,7 +7,6 @@ import {
     END,
     MemorySaver,
     interrupt,
-    Command,
 } from '@langchain/langgraph';
 
 import { z } from 'zod';
@@ -124,55 +123,6 @@ const graph = new StateGraph(InterruptState)
     .addEdge('askHuman', 'finalize')
     .addEdge('finalize', END)
     .compile({ checkpointer })
-
-const config = {
-    configurable: {
-        thread_id: 'interrupt-task-1',
-    },
-};
-
-// TODO 8:
-// 第一次 invoke
-// 输入 { input: 'Introduce yourself' }
-// 输出 invoke 返回值
-// 输出 executionCounts
-const result = await graph.invoke({ input: 'Introduce yourself' }, config);
-
-console.log(result);
-
-console.log(executionCounts)
-// TODO 9:
-// 使用 getState(config)
-// 输出 values、next、tasks
-// 观察 tasks 中的 interrupts
-const snapShot = await graph.getState(config);
-console.log('first snapshot', {
-    values: snapShot.values,
-    next: snapShot.next,
-    tasks: snapShot.tasks
-})
-
-// TODO 10:
-// 使用 new Command({ resume: 'Zeq群' })
-// 恢复同一个 Thread
-// 输出最终结果、executionCounts
-
-const res = await graph.invoke(new Command({
-    resume: 'Zeq群',
-}),
-    config);
-
-// TODO 11:
-// 再次 getState(config)
-// 确认 next 和 tasks 为空
-
-const snap = await graph.getState(config);
-
-console.log('second snapshot', {
-    next: snap.next,
-    tasks: snap.tasks
-})
-
 
 export {
     graph,
