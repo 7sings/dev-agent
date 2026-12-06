@@ -13,7 +13,7 @@ import { z } from 'zod';
 
 const InformationState = new StateSchema({
     input: z.string(),
-    name: z.string().trim().min(1),
+    name: z.string().optional(),
     age: z.number().optional(),
     result: z.string().optional(),
 });
