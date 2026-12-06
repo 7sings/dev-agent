@@ -5,7 +5,6 @@ import {
     StateGraph,
     START,
     END,
-    MemorySaver,
     Command,
     interrupt,
 } from '@langchain/langgraph';
@@ -71,6 +70,14 @@ const executionCounts = {
     rejectTool: 0,
 };
 
+function getPermission(name: string): z.infer<typeof PermissionSchema> {
+    switch (name) {
+        case 'read_file': return 'allow';
+        case 'write_file': return 'review';
+        default: return 'deny';
+    }
+}
+
 function checkPermission(state: State): Partial<State> {
     // TODO 1:
     // read_file  -> allow
@@ -80,14 +87,7 @@ function checkPermission(state: State): Partial<State> {
     // 返回 permission
     // logs: [`Permission: ${permission}`]
     executionCounts.checkPermission++;
-    const { toolCall } = state;
-    let permission: 'allow' | 'review' | 'deny' = 'deny';
-    if (toolCall.name === 'read_file') {
-        permission = 'allow';
-    }
-    if (toolCall.name === 'write_file') {
-        permission = 'review';
-    }
+    const permission = getPermission(state.toolCall.name);
     return {
         permission,
         logs: [`Permission: ${permission}`]
@@ -125,9 +125,9 @@ function humanApproval(state: State): Partial<State> {
     //     type: 'tool_approval',
     //     toolCall: state.toolCall
     // }
-    const answer = interrupt({
+    const answer: unknown = interrupt({
         type: 'tool_approval',
-        toolCalls: state.toolCall
+        toolCall: state.toolCall
     })
 
     // TODO 4:
@@ -161,6 +161,9 @@ function routeDecision(state: State) {
 function executeTool(state: State): Partial<State> {
     executionCounts.executeTool++;
     const { permission, decision } = state;
+    if (permission !== getPermission(state.toolCall.name)) {
+        throw new Error('Permission mismatch');
+    }
     // TODO 6:
     // 防御性权限检查：
     //
@@ -227,11 +230,8 @@ async function hasCheckpoint(taskId: string): Promise<boolean> {
     // 通过 for await 判断是否存在历史记录
     // 找到第一条记录即可返回 true
     // 否则返回 false
-    const historyList = graph.getStateHistory(config);
-    for await (const history of historyList) {
-        if (!!history.values) {
-            return true;
-        }
+    for await (const _ of graph.getStateHistory(config)) {
+        return true;
     }
     return false;
 }
@@ -319,13 +319,6 @@ function createConfig(taskId: string) {
     };
 }
 
-const readToolCall = {
-    id: 'call-1',
-    name: 'read_file',
-    args: {
-        path: 'src/index.ts',
-    },
-};
 
 const writeToolCall = {
     id: 'call-2',
@@ -336,13 +329,6 @@ const writeToolCall = {
     },
 };
 
-const unknownToolCall = {
-    id: 'call-3',
-    name: 'web_search',
-    args: {
-        url: 'google.com'
-    },
-};
 
 
 const ModeSchema = z.enum([
@@ -387,7 +373,6 @@ async function main() {
             // TODO 9:
             // 不调用 graph.invoke
             // 只读取任务状态和快照
-            const snapshot = await graph.getState(config);
             break;
         }
 
