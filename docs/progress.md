@@ -1,6 +1,22 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-06。Day 1–12 核心学习完成；Day 12 独立 Interrupt、Approval、Modify、多次中断、SQLite HITL 及统一任务接口设计完成。学习者报告 125/125（分次运行）和全量回归无问题；本日具体 Vitest 数量/耗时及单独 typecheck 输出未提供。收尾修复已提交，待 pull 后复测。正式 GraphAgentRuntime 无 Checkpoint/HITL，legacy 默认不变。下一课 Day 13 Subgraph & Subagent。完整 Skill Review 仍受当前轮上下文预算限制。
+更新日期：2026-12-08。Day 1–13 主体学习完成；Day 13 的 8 个独立 Playground 已由学习者 push 至 GitHub main，并经源码 Review；验证覆盖 Subgraph、State Isolation、Mock Subagent、Supervisor Delegation、并发失败与取消、上下文比较及结构化报告。Day 13 的运行证据为学习者逐项提供的本地日志，**尚无统一 Playground 回归、独立 typecheck 或正式 Vitest 结果**；Day 12 收尾复测也仍待确认。正式 GraphAgentRuntime 尚未接入 Checkpoint/HITL/Subagent；legacy 默认不变。下一课 Day 14 Integrated Practice。详见 docs/learning/day13.md。
+
+## Day 13 新增架构与验证
+
+- `langgraph-subgraph.ts`：父子共用 State，直接嵌入已编译子图；示例结果 6 行/2 TODO，空字符串 0 行、兼容 LF/CRLF。共享 State 不是 Context Isolation。
+- `langgraph-subgraph-isolation.ts`：独立 Parent/Child State，通过 Adapter 映射 `code → source` 和 `summary → parent`；内部 Reducer 累积工具和消息。学习者日志：原始工具结果 10,600 字符、子图完整序列化 State 11,374 字符、父图更新 32 字符；父图键只有 taskId/code/summary/report。模块级 observations 不适用于并发准确计量。
+- `langgraph-subagent.ts`：独立消息历史与 Mock `count_todos` Agent Loop（2 次模型决策、5 条消息、业务预算 2）；Supervisor 显式委派 task/code，仅接收 report，父图无内部 messages。当前 main 的 Supervisor Adapter 没有显式传递 `recursionLimit:10`；真实 Tool Calling 协议、取消传播和独立超限断言尚未验证。
+- `langgraph-parallel-subagents.ts`：Promise.allSettled 保持任务顺序，两个任务成功（2/1 TODO），空白任务失败但不影响其他结果；无并发上限、持久化隔离与副作用回滚。
+- `langgraph-parallel-benchmark.ts`：一次本地测量串行 425.56ms、并发 209.85ms（2.03×），模拟外部异步等待；不代表真实 LLM 性能。
+- `langgraph-parallel-abort.ts`：共享 Signal 取消两个定时器任务，均为 AbortError；预取消、正常完成、完成后取消通过。尚未验证真实 Graph/LLM/Tool 取消链路。
+- `langgraph-context-isolation.ts`：共享上下文 33,243 字符，隔离 Supervisor 197 字符（减少 99.41%）；三子任务 10,133/15,141/8,131 字符，子任务合计 33,405，含 Supervisor 33,602；**不是 Token Usage**。源码仍有 `summaries[i]!` 非空断言。
+- `langgraph-subagent-report.ts`：Zod Finding/Report 契约；第 2/4 行、空输入、第 1 行和非法 `line=0` 测试按学习者日志通过；main 已捕获预期 ZodError，避免脚本因此异常退出。
+- Day 13 没有更改正式 Runtime；真正的 Subagent 集成、授权、Token 使用、任务级取消/预算、并发控制与自动化测试留待后续。
+
+## 下一 Task：Day 14 Integrated Practice
+
+先将 Day 13 实验转为可重复的自动化断言，执行 `npm run typecheck`、`npm test` 和相关 Playground 全量验收（记录实际输出），核对 Day 12 收尾复测；再设计是否、如何将 Supervisor/Subagent 适配到正式 GraphAgentRuntime。不要把 Playground 模拟能力标为正式生产能力。尊重 AGENTS.md：核心实现由学习者主导，未明确授权不提交 Git。
 
 ## 最新架构与接口
 
