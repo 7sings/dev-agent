@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 12 / 28（独立 HITL Playground 学习完成；125/125 本地通过记录，收尾复测待确认；正式 Runtime 尚未接入持久化/HITL）**
+**当前进度：Day 13 / 28（Subgraph、独立 Subagent、并发与 Context Engineering 的 8 个 Playground 学习完成；本地分项日志已核对，统一回归/typecheck 待验证；正式 Runtime 尚未接入持久化/HITL/Subagent）**
 
 ## 功能
 
