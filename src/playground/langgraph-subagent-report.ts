@@ -8,7 +8,7 @@ const FindingSchema = z.object({
     description: z.string().min(1),
 });
 
-const SubagentReportSchema = z.object({
+export const SubagentReportSchema = z.object({
     summary: z.string().min(1),
     findings: z.array(FindingSchema),
     needsFollowUp: z.boolean(),
@@ -18,7 +18,7 @@ type SubagentReport = z.infer<
     typeof SubagentReportSchema
 >;
 
-function buildReport(
+export function buildReport(
     file: string,
     source: string
 ): SubagentReport {
@@ -59,37 +59,37 @@ function buildReport(
     })
 }
 
-const report = buildReport(
-    'src/index.ts',
-    `const a = 1;
-// TODO: validate
-const b = 2;
-// TODO: add tests`
-);
+// const report = buildReport(
+//     'src/index.ts',
+//     `const a = 1;
+// // TODO: validate
+// const b = 2;
+// // TODO: add tests`
+// );
 
-console.log(report);
+// console.log(report);
 
-console.log(buildReport('src/index.ts', ''))
+// console.log(buildReport('src/index.ts', ''))
 
-console.log(buildReport('src/index.ts', '// TODO'))
+// console.log(buildReport('src/index.ts', '// TODO'))
 
-try {
-    SubagentReportSchema.parse({
-        summary: 'Invalid report',
-        findings: [{
-            file: 'src/index.ts',
-            line: 0,
-            severity: 'info',
-            description: 'TODO',
-        }],
-        needsFollowUp: true,
-    });
+// try {
+//     SubagentReportSchema.parse({
+//         summary: 'Invalid report',
+//         findings: [{
+//             file: 'src/index.ts',
+//             line: 0,
+//             severity: 'info',
+//             description: 'TODO',
+//         }],
+//         needsFollowUp: true,
+//     });
 
-    throw new Error('Expected Zod validation to fail');
-} catch (error) {
-    if (!(error instanceof z.ZodError)) {
-        throw error;
-    }
+//     throw new Error('Expected Zod validation to fail');
+// } catch (error) {
+//     if (!(error instanceof z.ZodError)) {
+//         throw error;
+//     }
 
-    console.log('✅ Invalid line number rejected');
-}
+//     console.log('✅ Invalid line number rejected');
+// }

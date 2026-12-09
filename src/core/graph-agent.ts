@@ -187,6 +187,19 @@ export class GraphAgentRuntime implements AgentRunner {
             throw new Error('Missing runtime context');
         }
 
+        console.log(
+            '[DEBUG] Graph callModel:',
+            state.messages[0]?.content
+        );
+
+        signal?.addEventListener('abort', () => {
+            console.log(
+                '[DEBUG] Graph node aborted:',
+                state.messages[0]?.content,
+                signal.reason
+            );
+        }, { once: true });
+
         // TODO 2：
         // 检查 config.signal 是否已取消
         signal?.throwIfAborted();

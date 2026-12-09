@@ -103,12 +103,12 @@ const controller = new AbortController();
 // 启动后 200ms 调用 controller.abort()
 //
 // 输出每个任务最终的状态
-runAll(tasks, controller.signal).then(results => {
-    console.log(results);
-})
-setTimeout(() => {
-    controller.abort();
-}, 200)
+// runAll(tasks, controller.signal).then(results => {
+//     console.log(results);
+// })
+// setTimeout(() => {
+//     controller.abort();
+// }, 200)
 
 
 
@@ -141,5 +141,5 @@ async function testNormalCompletion() {
     console.log('✅ abort after completion');
 }
 
-await testPreAborted();
-await testNormalCompletion();
+// await testPreAborted();
+// await testNormalCompletion();
