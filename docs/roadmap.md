@@ -28,11 +28,21 @@
 | 11 | Persistence & Checkpoint | Thread、历史快照、失败恢复、Replay、SQLite 跨进程恢复、任务生命周期 | 学习完成，43/43 Playground；正式接入待后续 |
 | 12 | Human-in-the-loop | 中断、审批、修改参数、多次恢复、SQLite HITL；统一任务接口设计 | 学习完成，125/125 本地记录，收尾复测待确认 |
 | 13 | Subgraph & Subagent | 子图与多 Agent 协作、独立上下文与子任务边界 | 学习完成；8 个 Playground，本地分项日志已核对，统一回归/typecheck 待验证 |
-| 14 | Integrated Practice | 整合、测试与复盘 | 下一课；优先统一测试、类型检查、正式集成方案 |
+| 14 | Integrated Practice | Subagent 正式集成、取消传播源码研究、第二周复盘 | 主体完成；501 passed / 1 skipped，待上游发版复测 |
 
 ## 第三周：Agent Capabilities（Day 15–21）
 
-MCP Server/Client、Skills、RAG、Context Engineering；重点理解如何将能力以可复用、安全的方式接入 Agent。具体逐日安排待定。Day 10 实际 Review 暴露当前轮工具链超预算：第三周 Context Engineering 重点增加当前轮安全压缩、工具结果预算、按行读取、重复探索检测与停止策略；Day 13 结合独立 Subagent 上下文探索，不能将 Checkpoint 等同于压缩。暂不改变课程编号。
+MCP Server/Client、Skills、RAG、Context Engineering；重点理解如何将能力以可复用、安全的方式接入 Agent。以下为第三周拟定安排，随实践调整。Day 10 实际 Review 暴露当前轮工具链超预算：第三周 Context Engineering 重点增加当前轮安全压缩、工具结果预算、按行读取、重复探索检测与停止策略；Day 13 结合独立 Subagent 上下文探索，不能将 Checkpoint 等同于压缩。暂不改变课程编号。
+
+| 天数 | 主题 | 目标 |
+|---|---|---|
+| 15 | MCP Engineering | 白名单、名称约束、取消、生命周期回滚、真实 stdio 验证 |
+| 16 | Skills Engineering | 多目录、用户 Skill、动态发现与按需加载 |
+| 17 | Plugin & Tool Discovery | 能力组织、配置、发现与授权 |
+| 18 | RAG Fundamentals | 文档切分、Embedding、检索 |
+| 19 | Codebase Retrieval | 代码检索、相关性与结果契约 |
+| 20 | Context Engineering | 当前轮压缩、工具输出预算、重复探索控制 |
+| 21 | Integrated Practice | 真实代码审查、验证与复盘 |
 
 ## 第四周：Production Engineering（Day 22–28）
 
