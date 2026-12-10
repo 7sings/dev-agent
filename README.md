@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 13 / 28（Subgraph、独立 Subagent、并发与 Context Engineering 的 8 个 Playground 学习完成；本地分项日志已核对，统一回归/typecheck 待验证；正式 Runtime 尚未接入持久化/HITL/Subagent）**
+**当前进度：Day 14 / 28（Subagent 核心集成完成；本地 501 passed / 1 skipped，Case 08 待上游发版复测；下一课 MCP Engineering）**
 
 ## 功能
 
@@ -41,6 +41,7 @@
 - [x] GraphAgentRuntime：真实模型/工具图编排、公共可靠性能力、CLI Runtime 切换
 - [x] LangGraph Checkpoint、Thread 隔离、失败恢复、历史 Replay、SQLite 跨进程恢复与任务生命周期保护（Playground）
 - [x] Interrupt/Resume、人工审批、参数修改、多次中断及 SQLite 跨进程审批（Playground）
+- [x] Scoped Registry、Subagent as Tool 与父子 Graph Runtime 集成（Mock 验证）
 - [x] Vitest 自动化单元测试
 - [x] V8 测试覆盖率统计
 
@@ -55,7 +56,7 @@
 - [ ] Human-in-the-loop
 - [ ] MCP 权限白名单、取消透传、分页与生命周期加固
 - [ ] Skills 多目录、动态注册及上下文同步
-- [ ] Tool Discovery、Subagent 与 Plugin 管理
+- [ ] Tool Discovery、Plugin 管理及持久化 Subagent 任务编排
 - [ ] RAG
 - [ ] Agent Evaluation
 - [ ] Tracing 与可观测性
@@ -104,7 +105,9 @@ dev-agent/
 │   │   ├── list-directory.ts
 │   │   ├── read-file.ts
 │   │   ├── search-code.ts
-│   │   └── load-skill.ts
+│   │   ├── load-skill.ts
+│   │   ├── scoped-registry.ts
+│   │   └── subagent-tool.ts
 │   ├── mcp/
 │   │   ├── client.ts
 │   │   ├── manager.ts
@@ -191,7 +194,10 @@ dev-agent/
 │       ├── day08.md
 │       ├── day09.md
 │       ├── day10.md
-│       └── day11.md
+│       ├── day11.md
+│       ├── day12.md
+│       ├── day13.md
+│       └── day14.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -569,6 +575,8 @@ npm run test:coverage
 
 ### 测试结果
 
+Day 14 学习者本地报告（2026-12-10）：25 文件、501 passed / 1 skipped（502），1.34s；新增 51 正式用例，46/46 Playground；此前 typecheck 通过。Case 08 在 LangGraph 1.7.7 受嵌套 Signal 缺陷影响，临时依赖补丁专项验证通过，待正式发版后全量复测。远程读取时 Case 08 未 skip，调试日志仍在；未独立运行或重测覆盖率。
+
 Day 12 本地报告（2026-12-06，收尾前）：Interrupt 15/15、Permission 12/12、Approval 18/18、Modify 33/33、Multiple Interrupts 23/23、Persistent HITL 24/24，共 125/125（分次耗时合计约 14.68s）。学习者报告全量回归无问题，未提供具体 Vitest 数量/耗时或单独 typecheck 输出。收尾将真值表迁入 Approval 测试（30 项），五个脚本可复跑 125 项；收尾后结果待确认，未重测覆盖率。
 
 Day 11 本地报告（2026-12-05，收尾修复前）：Checkpoint 14/14（32.71ms）、Recovery 15/15（33.10ms）、Persistence 14/14（7625.09ms），共 43/43 Playground；正式 Vitest 22 文件 451/451（625ms），npx tsc --noEmit 通过。收尾仅修复 Playground 异常处理、历史迭代及测试诊断，待复测；未新增正式测试或重新运行覆盖率。
@@ -726,6 +734,8 @@ CLI
 | Day 10：Graph-based Agent | 核心完成，正式测试 451/451，Review 待优化 | [学习日记](docs/learning/day10.md) |
 | Day 11：Persistence & Checkpoint | Playground 43/43，正式接入待后续 | [学习日记](docs/learning/day11.md) |
 | Day 12：Human-in-the-loop | 学习完成，125/125 本地通过记录，收尾复测待确认 | [学习日记](docs/learning/day12.md) |
+| Day 13：Subgraph & Subagent | 学习完成 | [学习日记](docs/learning/day13.md) |
+| Day 14：Integrated Practice | 核心集成完成，Case 08 待发版复测 | [学习日记](docs/learning/day14.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -737,7 +747,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 ## 当前局限
 
-- GraphAgentRuntime 已集成真实模型/工具与 CLI；默认仍为 legacy。正式 Runtime 尚无 Checkpoint、HITL、Subagent 或流式工具调用；SQLite 持久化与人工审批已在独立 Playground 验证；审批参数绑定与统一任务接口仅设计，尚无多进程互斥、持久化会话版本或工具幂等性保障。节点失败不会回滚外部工具副作用。
+- GraphAgentRuntime 已集成真实模型/工具与 CLI；默认仍为 legacy。正式 Runtime 尚无 Checkpoint、HITL 或流式工具调用；Subagent Adapter 已实现并通过 Mock 集成验证，尚未验证真实多 Agent 模型请求；SQLite 持久化与人工审批已在独立 Playground 验证；审批参数绑定与统一任务接口仅设计，尚无多进程互斥、持久化会话版本或工具幂等性保障。节点失败不会回滚外部工具副作用。
 
 - MCP Adapter 未向 callTool 透传 Signal；仅有调用前后检查。CLI 已将初始化纳入 MCP 关闭保护；关闭结果未检查，部分注册未回滚。
 - MCP 工具无白名单、最终名称约束及分页；全量工具 Schema 占用上下文。第三方包未锁定版本，MCP 并非安全沙箱。
