@@ -50,16 +50,16 @@ describe('McpManager', () => {
         const a = fakeClient();
         const b = fakeClient();
         const order: string[] = [];
-        await config({ alpha: { command: 'node' }, beta: { command: 'other', args: ['server'] } });
+        await config({ alpha: { command: 'node' }, beta: { command: 'other', args: ['server'], allowedTools: ['read', 'list'] } });
         connect.mockImplementationOnce(async () => { order.push('connect alpha'); return a.client; })
             .mockImplementationOnce(async () => { order.push('connect beta'); return b.client; });
         register.mockImplementation(async (_client, _registry, name) => { order.push('register ' + name); });
         await manager.initialize(configPath, registry);
         expect(order).toEqual(['connect alpha', 'register alpha', 'connect beta', 'register beta']);
-        expect(connect).toHaveBeenNthCalledWith(1, { command: 'node', args: [] });
-        expect(connect).toHaveBeenNthCalledWith(2, { command: 'other', args: ['server'] });
-        expect(register).toHaveBeenNthCalledWith(1, a.client, registry, 'alpha');
-        expect(register).toHaveBeenNthCalledWith(2, b.client, registry, 'beta');
+        expect(connect).toHaveBeenNthCalledWith(1, { command: 'node', args: [], allowedTools: [] });
+        expect(connect).toHaveBeenNthCalledWith(2, { command: 'other', args: ['server'], allowedTools: ['read', 'list'] });
+        expect(register).toHaveBeenNthCalledWith(1, a.client, registry, 'alpha', []);
+        expect(register).toHaveBeenNthCalledWith(2, b.client, registry, 'beta', ['read', 'list']);
         expect(a.close).not.toHaveBeenCalled();
         expect(b.close).not.toHaveBeenCalled();
     });
@@ -75,6 +75,9 @@ describe('McpManager', () => {
         { mcpServers: { 'bad name': { command: 'node' } } },
         { mcpServers: { alpha: { command: '' } } },
         { mcpServers: { alpha: { command: 'node', extra: true } } },
+        { mcpServers: { alpha: { command: 'node', allowedTools: ['read', 'read'] } } },
+        { mcpServers: { alpha: { command: 'node', allowedTools: ['  '] } } },
+        { mcpServers: { alpha: { command: 'node', allowedTools: 'read' } } },
         { mcpServers: [] },
         { mcpServers: {}, extra: true },
         {},
