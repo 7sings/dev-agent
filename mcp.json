@@ -5,7 +5,8 @@
             "args": [
                 "tsx",
                 "src/mcp/project-server.ts"
-            ]
+            ],
+            "allowedTools": ["get_project_info"]
         },
         "filesystem": {
             "command": "npx",
@@ -13,7 +14,14 @@
                 "-y",
                 "@modelcontextprotocol/server-filesystem",
                 "./src"
+            ],
+            "allowedTools": [
+                "read_text_file",
+                "list_directory",
+                "search_files",
+                "get_file_info"
             ]
+
         }
     }
 }

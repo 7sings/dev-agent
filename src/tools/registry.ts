@@ -5,20 +5,9 @@ import type {
 
 export class ToolRegistry {
     private readonly tools = new Map<string, Tool>();
-
     register(tool: Tool): void {
-        // TODO: 检查工具是否已经注册
-        if (this.tools.has(tool.name)) {
-            throw new Error(`Tool with name "${tool.name}" is already registered.`);
-        }
+        this.registerBatch([tool]);
 
-        // TODO: 检查名称与 schema 是否一致
-        if (tool.name !== tool.schema?.function?.name) {
-            throw new Error(`Tool name "${tool.name}" does not match schema function name "${tool.schema.function.name}".`);
-        }
-
-        // TODO: 注册工具
-        this.tools.set(tool.name, tool);
     }
 
     get(name: string): Tool | undefined {
@@ -45,5 +34,37 @@ export class ToolRegistry {
         }
         // TODO: 执行工具并返回结果
         return tool.execute(args, signal);
+    }
+
+    getTools(): Tool[] {
+        return [...this.tools.values()];
+    }
+
+    registerBatch(tools: readonly Tool[]): void {
+        const preparedNames = new Set();
+        for (const tool of tools) {
+            if (this.tools.has(tool.name)) {
+                throw new Error(`Tool with name "${tool.name}" is already registered.`);
+            }
+            const schemaName = tool.schema?.function?.name;
+
+            if (tool.name !== schemaName) {
+                throw new Error(
+                    `Tool name "${tool.name}" does not match schema function name "${schemaName}".`
+                );
+            }
+            if (preparedNames.has(tool.name)) {
+                throw new Error(`Same tool ${tool.name} exist in params tool list`)
+            }
+            preparedNames.add(tool.name);
+        }
+
+        tools.forEach(tool => {
+            this.tools.set(tool.name, tool);
+        })
+    }
+
+    unregister(name: string): boolean {
+        return this.tools.delete(name);
     }
 }

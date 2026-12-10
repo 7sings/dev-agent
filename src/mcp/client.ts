@@ -7,6 +7,9 @@ export const mcpServerConfigSchema = z.strictObject({
     args: z.array(z.string()).default([]),
     env: z.record(z.string(), z.string()).optional(),
     cwd: z.string().optional(),
+    allowedTools: z.array(z.string().regex(/\S+/)).default([]).refine(items => new Set(items).size === items.length, {
+        message: 'repeated tool name is not allowed!'
+    })
 });
 
 export type McpServerConfig = z.output<
