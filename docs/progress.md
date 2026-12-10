@@ -1,6 +1,6 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-08。Day 1–13 主体学习完成；Day 13 的 8 个独立 Playground 已由学习者 push 至 GitHub main，并经源码 Review；验证覆盖 Subgraph、State Isolation、Mock Subagent、Supervisor Delegation、并发失败与取消、上下文比较及结构化报告。Day 13 的运行证据为学习者逐项提供的本地日志，**尚无统一 Playground 回归、独立 typecheck 或正式 Vitest 结果**；Day 12 收尾复测也仍待确认。正式 GraphAgentRuntime 尚未接入 Checkpoint/HITL/Subagent；legacy 默认不变。下一课 Day 14 Integrated Practice。详见 docs/learning/day13.md。
+更新日期：2026-12-10。Day 1–14 主体学习完成；Day 14 已实现 Scoped Registry 与 Subagent Tool Adapter，父子 Graph Runtime 通过 Mock 集成验证。学习者本地 25 文件、501 passed / 1 skipped（502），1.34s；46/46 Playground。Case 08 待上游 LangGraph 修复发版后复测。远程读取时 Case 08 尚未 skip、调试日志仍存在；需同步核对。Checkpoint/HITL/Global Budget 正式接入尚未实现；legacy 默认不变。详见 docs/learning/day14.md。下一课 Day 15 MCP Engineering。
 
 ## Day 13 新增架构与验证
 
@@ -14,9 +14,17 @@
 - `langgraph-subagent-report.ts`：Zod Finding/Report 契约；第 2/4 行、空输入、第 1 行和非法 `line=0` 测试按学习者日志通过；main 已捕获预期 ZodError，避免脚本因此异常退出。
 - Day 13 没有更改正式 Runtime；真正的 Subagent 集成、授权、Token 使用、任务级取消/预算、并发控制与自动化测试留待后续。
 
-## 下一 Task：Day 14 Integrated Practice
+## Day 14 新增架构与验证
 
-先将 Day 13 实验转为可重复的自动化断言，执行 `npm run typecheck`、`npm test` 和相关 Playground 全量验收（记录实际输出），核对 Day 12 收尾复测；再设计是否、如何将 Supervisor/Subagent 适配到正式 GraphAgentRuntime。不要把 Playground 模拟能力标为正式生产能力。尊重 AGENTS.md：核心实现由学习者主导，未明确授权不提交 Git。
+- Scoped Registry：可信白名单构建独立 Registry，复用 Tool 实例，拒绝缺失/重复名称，不是沙箱。
+- Subagent Tool：严格 task 参数（trim、1–8000），独立 system/user messages，透传当前 Signal，仅返回 content/iterations/toolCalls，拒绝空答案；Mock 父子 Graph 各两轮、一工具。
+- 新增正式测试 16 + 26 + 9 = 51；Playground 22 + 24 = 46 全过。上游 Issue #3553：嵌套 Signal 被 Runner 继承值覆盖；临时依赖补丁验证通过。用户报告上游修复，待发版；不增加业务兼容代码。
+- 设计未实现：共享根预算及原子持久化消费、稳定委派 ID 与子任务独立 Checkpoint、HITL 暂停向上传播及具体操作审批绑定。
+- 第二周知识验收 5/10、10/10、9/10；重点复习 Superstep 状态可见性、Command、Pending Writes、节点重放及协作取消。
+
+## 下一 Task：Day 15 MCP Engineering
+
+先核对 MCP 当前配置与权限边界，设计可信工具白名单（按远端名称）、最终工具名约束及未知项处理，再实现取消透传和生命周期回滚；Mock 与真实 stdio 验证。一次只推进一个 Task，核心实现由学习者完成。先核对本地 Git/测试状态，待上游发版恢复 Case 08；Day 12 收尾专项复测仍无独立日志。
 
 ## 最新架构与接口
 
@@ -77,6 +85,8 @@
 - Task 5 设计（未实现）：保留 AgentRunner.run；PersistentAgentRunner 候选 startTask/resumeTask/retryTask/getTaskState；completed/waiting_for_human/failed 结果，查询另含 pending/not_found；审批绑定具体请求及可信记录，失败恢复与审批恢复分开，拒绝工具可反馈 tool message，避免重复请求绕过。Checkpoint 保存任务工作消息，ChatSession 成功后提交，单 Session 单未完成任务为当前建议，未来持久化原子版本 CAS。多工具队列、预算、依赖重建待设计。
 
 ## 最新验证
+
+2026-12-10 学习者本地：25 文件、501 passed / 1 skipped（502），1.34s；Day 14 Playground 46/46，此前 typecheck 通过；临时依赖补丁专项 Case 08 通过，非正式发版验证。未独立运行测试或重测覆盖率。
 
 2026-12-06 学习者本地（收尾前）：Interrupt 15/15 20.29ms、Permission 12/12 1.31ms、Approval 18/18 33.55ms、Modify 33/33 42.07ms、Multiple Interrupts 23/23 40.12ms、Persistent HITL 24/24 14544.36ms；合计 125/125，分次耗时 14681.70ms。Approval 首次 17/18 字段复数问题；Modify 首次 32/33 伪造 allow；Multiple 首次 22/23 空白姓名，均修复复测通过。跨进程 PID 37100/37246/37400/37544/37694，status 不执行节点，approve 0/1/1/0、reject 0/1/0/1；非法输入前后可观察 checkpoint/interrupt/State 相同，后续合法批准测试通过。学习者报告回归无问题；本日具体 Vitest 数/耗时、独立 typecheck 输出未提供；未重测覆盖率。远程变更仅十个 Playground/测试文件及 .gitignore，无 DB、依赖或核心模块变动。收尾提交 70b5855、f961d95、7845157、c74eabf、37cdd9d：消除导入副作用、迁入真值表、恢复 optional、持久化权限与协议一致性及清理。收尾后五脚本目标 125 项，尚未运行。详见 learning/day12.md。
 
