@@ -23,14 +23,32 @@ beforeEach(() => {
 });
 
 describe('mcpServerConfigSchema', () => {
-    it('defaults args to an empty array', () => {
+    it('defaults args and allowedTools to empty arrays', () => {
         expect(mcpServerConfigSchema.parse({ command: 'node' })).toEqual({
-            command: 'node', args: [],
+            command: 'node', args: [], allowedTools: [],
         });
     });
-    it('preserves explicit args, env and cwd', () => {
-        const config = { command: 'node', args: ['server.js'], env: { TEST: 'fake' }, cwd: '/test' };
+    it('preserves explicit args, env, cwd and allowedTools', () => {
+        const config = { command: 'node', args: ['server.js'], env: { TEST: 'fake' }, cwd: '/test', allowedTools: ['read', 'list'] };
         expect(mcpServerConfigSchema.parse(config)).toEqual(config);
+    });
+    it.each([
+        { allowedTools: [] },
+        { allowedTools: ['read'] },
+        { allowedTools: ['read', 'list'] },
+        { allowedTools: [' read '] },
+    ])('preserves valid allowlist %j', ({ allowedTools }) => {
+        expect(mcpServerConfigSchema.parse({ command: 'node', allowedTools }).allowedTools).toEqual(allowedTools);
+    });
+    it.each([
+        { allowedTools: [''] },
+        { allowedTools: ['  '] },
+        { allowedTools: ['read', 'read'] },
+        { allowedTools: [123] },
+        { allowedTools: 'read' },
+        { allowedTools: null },
+    ])('rejects invalid allowlist %j', config => {
+        expect(() => mcpServerConfigSchema.parse({ command: 'node', ...config })).toThrow();
     });
     it.each([
         {}, { command: '' }, { command: 1 }, { command: 'node', args: 'x' },
@@ -43,10 +61,10 @@ describe('mcpServerConfigSchema', () => {
 
 describe('connectMcp', () => {
     it('constructs the SDK client and transport and connects once', async () => {
-        const config = { command: 'node', args: ['server.js'], env: { TEST: 'fake' }, cwd: '/test' };
+        const config = { command: 'node', args: ['server.js'], env: { TEST: 'fake' }, cwd: '/test', allowedTools: ['read', 'list'] };
         const client = await connectMcp(config);
         expect(Client).toHaveBeenCalledWith({ name: 'dev-agent', version: '1.0.0' });
-        expect(StdioClientTransport).toHaveBeenCalledWith(config);
+        expect(StdioClientTransport).toHaveBeenCalledWith({ command: config.command, args: config.args, env: config.env, cwd: config.cwd });
         expect(mocks.connect).toHaveBeenCalledExactlyOnceWith(
             vi.mocked(StdioClientTransport).mock.results[0]?.value
         );
@@ -56,14 +74,14 @@ describe('connectMcp', () => {
     it('closes the client on connection failure and preserves the original error', async () => {
         const error = new Error('connect failed');
         mocks.connect.mockRejectedValueOnce(error);
-        await expect(connectMcp({ command: 'node', args: [] })).rejects.toBe(error);
+        await expect(connectMcp({ command: 'node', args: [], allowedTools: [] })).rejects.toBe(error);
         expect(mocks.close).toHaveBeenCalledTimes(1);
     });
     it('preserves the connection error even when cleanup fails', async () => {
         const error = new Error('connect failed');
         mocks.connect.mockRejectedValueOnce(error);
         mocks.close.mockRejectedValueOnce(new Error('close failed'));
-        await expect(connectMcp({ command: 'node', args: [] })).rejects.toBe(error);
+        await expect(connectMcp({ command: 'node', args: [], allowedTools: [] })).rejects.toBe(error);
         expect(mocks.close).toHaveBeenCalledTimes(1);
     });
 });
