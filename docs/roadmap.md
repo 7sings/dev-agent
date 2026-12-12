@@ -37,8 +37,8 @@ MCP Server/Client、Skills、RAG、Context Engineering；重点理解如何将�
 | 天数 | 主题 | 目标 | 状态 |
 |---|---|---|---|
 | 15 | MCP Engineering | 白名单、名称约束、取消、生命周期回滚、真实 stdio 验证 | 完成；566/566 全量、5/5 真实取消 |
-| 16 | Skills Engineering | 多目录、用户 Skill、动态发现与按需加载 | 下一课 |
-| 17 | Plugin & Tool Discovery | 能力组织、配置、发现与授权 | 待开始 |
+| 16 | Skills Engineering | 多目录、用户 Skill、安全校验、动态刷新与上下文同步 | 完成；647/647 全量、6/6 真实 CLI |
+| 17 | Plugin & Tool Discovery | 能力组织、配置、发现与授权 | 下一课 |
 | 18 | RAG Fundamentals | 文档切分、Embedding、检索 | 待开始 |
 | 19 | Codebase Retrieval | 代码检索、相关性与结果契约 | 待开始 |
 | 20 | Context Engineering | 当前轮压缩、工具输出预算、重复探索控制 | 待开始 |

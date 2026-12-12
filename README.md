@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 15 / 28（MCP Engineering 完成；本地 26 文件、566/566，真实 stdio 取消实验 5/5；下一课 Skills Engineering）**
+**当前进度：Day 16 / 28（Skills Engineering 完成；本地 27 文件、647/647，真实 CLI 6/6；下一课 Plugin & Tool Discovery）**
 
 ## 功能
 
@@ -36,7 +36,8 @@
 - [x] CLI Ctrl+C 取消当前任务、取消后继续交互
 - [x] MCP stdio Server / Client、JSON 配置驱动的多 Server 接入与 Tool Adapter
 - [x] MCP 工具白名单（默认拒绝）、最终名称校验、SDK Signal 透传、批量原子注册与 Manager 生命周期
-- [x] Skills 启动时目录发现、元数据注入与正文按需加载
+- [x] Skills 多目录发现、优先级、原子快照刷新、路径/文件/元数据校验及正文按需加载
+- [x] 用户级 Skill、CLI 动态刷新与 System Prompt 同步
 - [x] LangGraph 基础工作流、Reducer、并行与三种 Streaming Mode（Playground）
 - [x] LangGraph 条件路由、循环、Command 与错误恢复 Mock Agent Loop（Playground）
 - [x] GraphAgentRuntime：真实模型/工具图编排、公共可靠性能力、CLI Runtime 切换
@@ -56,7 +57,7 @@
 - [ ] 正式 GraphAgentRuntime Checkpoint 与任务恢复
 - [ ] Human-in-the-loop
 - [ ] MCP 异常退出检测、自动重连、优雅关闭、关闭失败追踪与输出预算
-- [ ] Skills 多目录、动态注册及上下文同步
+- [ ] Skills 并发刷新控制、文件系统竞态防护、显式信任管理
 - [ ] Tool Discovery、Plugin 管理及持久化 Subagent 任务编排
 - [ ] RAG
 - [ ] Agent Evaluation
@@ -93,6 +94,7 @@ dev-agent/
 │   ├── core/
 │   │   ├── llm.ts
 │   │   ├── session.ts
+│   │   ├── system-prompt.ts
 │   │   ├── agent.ts
 │   │   ├── graph-agent.ts
 │   │   ├── agent-support.ts
@@ -149,12 +151,15 @@ dev-agent/
 │   └── index.ts
 ├── skills/
 │   ├── loader.ts
-│   └── frontend-review/
+│   ├── frontend-review/
+│   │   └── SKILL.md
+│   └── rock-test/
 │       └── SKILL.md
 ├── mcp.json
 ├── tests/
 │   ├── core/
 │   │   ├── session.test.ts
+│   │   ├── system-prompt.test.ts
 │   │   ├── agent.test.ts
 │   │   ├── graph-agent.test.ts
 │   │   ├── token-estimator.test.ts
@@ -202,7 +207,8 @@ dev-agent/
 │       ├── day12.md
 │       ├── day13.md
 │       ├── day14.md
-│       └── day15.md
+│       ├── day15.md
+│       └── day16.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -244,7 +250,8 @@ flowchart TD
     Adapter --> Registry
     Adapter --> Server["MCP Servers (stdio)"]
     CLI --> Skills["SkillRegistry"]
-    Skills --> Session
+    Skills --> Prompt["buildSystemPrompt"]
+    Prompt --> Session
     Registry --> LoadSkill["load_skill"]
     LoadSkill --> Skills
     Tools --> Validator["Zod 参数校验（defineTool 包装）"]
@@ -273,7 +280,8 @@ flowchart TD
 | streamSend() | 流式文本对话 |
 | sendWithTools(content, options?) | 支持工具调用的对话，透传 AgentOptions，提交前检查取消 |
 | getHistory() | 获取会话历史的独立副本 |
-| clear() | 清空历史并保留 System Prompt |
+| clear() | 清空历史并保留最新 System Prompt |
+| setSystemPrompt(prompt) | 空闲时替换首条 system message，保留后续历史 |
 
 使用临时上下文与成功后统一提交的策略，在串行请求前提下，任务正常返回后提交历史；模型请求失败、取消或迭代预算耗尽时不提交。已反馈给模型的工具错误可以随正常结束的任务一起提交。
 
@@ -298,7 +306,7 @@ GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool
 
 `src/utils/reliability.ts` 提供 `abortableSleep(ms, signal?)`、`withTimeout(task, {timeoutMs, signal?})`、`retry(task, options)` 及 `TimeoutError`。withTimeout 为每次执行创建内部 Controller，传播外部取消，使用 Promise.race 结束等待，finally 清理定时器及监听器；底层任务必须协作响应 Signal 才能停止自身工作。retry 使用有限次数和有上限的指数退避，取消优先于结果或重试。
 
-CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具只读；默认 MCP 白名单仅开放查询工具，但不构成第三方进程权限隔离。
+CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具只读；MCP 白名单按配置开放工具（Chrome DevTools 实验含页面交互），但不构成第三方进程权限隔离。
 
 CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、两个 Runtime 与工具层传递 Signal 并在关键异步边界检查。普通文本和流式路径尚未接入自研可靠性策略。
 
@@ -308,7 +316,7 @@ CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入
 
 `ContextManager.prepare(messages, tools?)` 先计算 `inputBudget = contextWindow - reservedOutputTokens - safetyMargin`，再扣除工具定义成本得到 `messageBudget`。保留开头的 system 消息和最后一个 user turn（含完整工具调用链），逆序选择可容纳的连续历史轮次；保护部分超限直接抛异常。返回裁剪消息、输入及消息/工具估算成本、移除轮次数。支持空历史和仅 system；分组不承担完整工具协议校验。
 
-CLI 创建一个共享实例（32768 / 4096 / 2048），分别注入 AgentRuntime 与 ChatSession。该配置是本地教学预算，不是模型官方容量；输出预留尚未通过 API 强制限制。`send()`、`streamSend()` 各自准备请求消息，`sendWithTools()` 委托 AgentRuntime 每轮准备，不重复裁剪；完整历史只在任务成功后提交。
+CLI 创建一个共享实例（327680 / 40960 / 20480；输入预算 266240，因 WebMCP 实验超限由学习者主动扩大十倍），分别注入 AgentRuntime 与 ChatSession。该配置是本地实验预算，尚未核实模型实际容量，不是模型官方容量；输出预留尚未通过 API 强制限制。`send()`、`streamSend()` 各自准备请求消息，`sendWithTools()` 委托 AgentRuntime 每轮准备，不重复裁剪；完整历史只在任务成功后提交。
 
 ### ToolRegistry
 
@@ -332,11 +340,15 @@ CLI 创建一个共享实例（32768 / 4096 / 2048），分别注入 AgentRuntim
 
 ### MCP 与 Skills
 
-`mcp.json` 声明 command、args、可选 env/cwd 与 allowedTools（默认 []）。白名单按远端原始工具名匹配，缺项快速失败；最终工具名 `mcp_<serverName>_<toolName>` 限定 ASCII 字母、数字、下划线及连字符，长度 1–64。默认 project-info 开放 get_project_info；filesystem 开放 read_text_file、list_directory、search_files、get_file_info，启动目录限制 src。空白名单不发现工具，但仍连接 Server。
+`mcp.json` 声明 command、args、可选 env/cwd 与 allowedTools（默认 []）。白名单按远端原始工具名匹配，缺项快速失败；最终工具名 `mcp_<serverName>_<toolName>` 限定 ASCII 字母、数字、下划线及连字符，长度 1–64。当前 project-info 开放 get_project_info；filesystem 开放 read_text_file、list_directory、search_files、get_file_info；另有 chrome-devtools WebMCP 实验配置，白名单包含 list_pages、list_webmcp_tools、execute_webmcp_tool、take_snapshot、take_screenshot、click、fill。空白名单不发现工具，但仍连接 Server。
 
 Adapter 将 inputSchema 转为 Function Calling parameters，使用 SDK listTools() 自动分页（本地类型注释确认默认上限 64 页，未单独实测），转发 callTool(params, { signal })，取消优先并保留原始 reason。Manager 通过共享临时 Registry 暂存全部 Server 工具，全部成功才批量提交；失败尽力关闭 Client。idle/initializing/ready/closing 状态机防止重复及并发初始化；并发 close 等待同一清理任务，先注销归属本 Manager 的工具再关闭连接。仅支持 stdio，不支持热插拔或自动重连；关闭失败尚未追踪。
 
-`skills/loader.ts` 扫描项目 skills 下的一级目录，使用 gray-matter 解析、Zod 校验 name/description；CLI 将元数据目录加入 System Prompt，`load_skill` 按名称加载正文。frontend-review 提供审查步骤与 P0/P1/P2 输出规范。目录发现会读取整个文件，但正文不会预先注入模型上下文。尚不支持外部路径导入、运行时更新目录、脚本执行或 Plugin 安装。
+SkillRegistry 支持单目录字符串或多目录配置数组，CLI 先扫描可选用户目录 `~/.dev-agent/skills/`，再扫描必选项目目录 `./skills/`，后者同名覆盖前者。每次 discover 在首个 await 前复制配置，所有目录扫描成功后同步替换 Map 与 roots；失败保留旧注册快照。refresh 复用上一次成功配置，list 返回独立 metadata 副本。
+
+发现和加载均解析真实路径、检查目标严格位于对应真实根目录内，再通过 stat 校验普通文件及 64 KiB 上限，使用 gray-matter + Zod 解析 metadata。发现要求名称与子目录一致，加载要求名称与注册 key 一致；正文可动态修改，description 需刷新同步。根目录软链接允许，一级 Skill 子目录软链接跳过，文件软链接不得越界。路径检查不是 OS 沙箱，仍存在 TOCTOU。
+
+`buildSystemPrompt(basePrompt, skills.list())` 注入通用 Skill 规则及 metadata；`load_skill` 按名称读取最新正文。发现阶段仍读取完整文件，但正文不预注入模型上下文。CLI 的 /skills refresh 成功后更新 System Prompt，保留历史；扫描失败保持旧快照并继续交互。仅使用可信目录；目前没有显式信任审批、脚本执行或 Plugin 安装机制。
 
 MCP 是外部能力接入协议，Function Calling 是模型工具调用机制，Skill 是知识与流程复用。均通过既有 Registry / AgentRuntime 协作。
 
@@ -407,7 +419,7 @@ LLM_MODEL=your_model_id
 
 ### 3. 启动 CLI
 
-从项目根目录启动。Skill 文件名统一为 `SKILL.md`。默认 mcp.json 会启动自研及第三方 Filesystem MCP（npx -y 可能联网安装并执行包）；仅在可信测试工作区运行，不授权模型使用写入工具。MCP 不受本地文件工具权限约束。若只需要自研 MCP，可从配置中移除 filesystem 项后重启。
+从项目根目录启动。Skill 文件名统一为 `SKILL.md`。当前 mcp.json 配置包含 project-info、filesystem 和 chrome-devtools（WebMCP 实验）；npx 可能联网安装并执行包，仅在可信测试工作区运行。Chrome DevTools 白名单包含页面查询、快照、截图、WebMCP 工具发现/执行及 click/fill，可能产生页面操作副作用；MCP 不受本地文件工具权限约束。按需移除不使用的 Server 配置后重启。
 
 ```bash
 # 默认 legacy，可显式切换
@@ -508,6 +520,8 @@ npx tsc --noEmit
 | 命令 | 说明 |
 |---|---|
 | /history | 查看当前会话历史 |
+| /skills | 查看当前注册的 Skill 数量、名称和描述 |
+| /skills refresh | 重新扫描上一次成功的目录配置，成功后同步 System Prompt；失败继续交互 |
 | /clear | 清空会话历史，保留 System Prompt |
 | /exit | 退出程序 |
 | Ctrl+C（执行中） | 取消当前任务，保留已提交历史并继续交互 |
@@ -523,7 +537,8 @@ npx tsc --noEmit
 | search_code | 在 src 及子目录搜索字面量文本，返回路径、行号、代码与截断标记 |
 | load_skill | 加载已发现 Skill 的完整指令 |
 | mcp_project-info_get_project_info | 查询项目基本信息、依赖或 npm scripts |
-| mcp_filesystem_* | 配置驱动发现的第三方文件系统能力（含潜在写入能力） |
+| mcp_filesystem_* | 配置驱动发现的第三方文件系统能力（当前白名单为查询） |
+| mcp_chrome-devtools_* | WebMCP 实验及页面操作能力，按白名单开放 |
 
 示例参数：
 
@@ -590,6 +605,8 @@ npm run test:coverage
 ```
 
 ### 测试结果
+
+Day 16 学习者本地报告（2026-12-12）：27 文件、647/647（759ms），较 Day 15 净增 81；Loader 88、load_skill 11、Session 11、System Prompt 7，专项 117/117（包含于全量）；专项 typecheck 通过，最终全量后的独立 typecheck 输出未提供。真实 CLI 6/6 据学习者确认，覆盖用户 Skill、模型加载、正文更新、新增刷新、失败保护及删除同步。AI 核对远程源码，未独立运行测试或重测覆盖率。
 
 Day 14 学习者本地报告（2026-12-10）：25 文件、501 passed / 1 skipped（502），1.34s；新增 51 正式用例，46/46 Playground；此前 typecheck 通过。Case 08 在 LangGraph 1.7.7 受嵌套 Signal 缺陷影响，临时依赖补丁专项验证通过，待正式发版后全量复测。远程读取时 Case 08 未 skip，调试日志仍在；未独立运行或重测覆盖率。
 
@@ -755,6 +772,7 @@ CLI
 | Day 13：Subgraph & Subagent | 学习完成 | [学习日记](docs/learning/day13.md) |
 | Day 14：Integrated Practice | 核心集成完成，Case 08 正式依赖修复仍待核实 | [学习日记](docs/learning/day14.md) |
 | Day 15：MCP Engineering | 完成，566/566 全量测试、5/5 真实 stdio 取消 | [学习日记](docs/learning/day15.md) |
+| Day 16：Skills Engineering | 完成，647/647 全量测试、6/6 真实 CLI | [学习日记](docs/learning/day16.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -770,7 +788,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 - MCP 已支持 Signal 透传和注册状态回滚；协作取消不保证任意第三方工具停止。关闭失败未追踪，正在执行的任务尚无优雅关闭机制；异常退出检测和自动重连待实现。
 - MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/输出预算、可信进程隔离和 SDK 自动分页边界实测待补。
-- Skill 文件名与 trimStart 策略已统一，单元测试已覆盖；外部 Skill 仍需明确授权。当前只有启动时目录发现。
+- Skill 路径/类型/大小检查与读取之间仍存在 TOCTOU；尚无并发刷新控制、刷新取消、跨 Registry/Prompt 事务或显式目录信任审批。旧 Tool Message 中已加载的正文不会随刷新撤销；metadata/正文不是权限边界。CLI /skills 空列表目前仅显示数量 0，未单独输出空列表提示。
 
 - Agent Loop 使用非流式模型请求，工具串行执行。
 - 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 尚无按行读取。
