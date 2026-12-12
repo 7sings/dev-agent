@@ -74,9 +74,9 @@ try {
   // 创建 ContextManager 实例
   // 传入 estimator 和预算配置
   const contextManager = new ContextManager(tokenEstimator, {
-    contextWindow: 32768,
-    reservedOutputTokens: 4096,
-    safetyMargin: 2048,
+    contextWindow: 327680,
+    reservedOutputTokens: 40960,
+    safetyMargin: 20480,
   })
 
   const runtimeMode = process.env.AGENT_RUNTIME ?? 'legacy';
