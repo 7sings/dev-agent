@@ -5,6 +5,7 @@ import type { LLMClient } from './llm.js';
 
 export class ChatSession {
     private messages: Message[] = [];
+
     constructor(
         private readonly llm: LLMClient,
         systemPrompt: string,
@@ -14,6 +15,17 @@ export class ChatSession {
     ) {
         // TODO: 初始化 system message
         this.messages.push({ role: 'system', content: systemPrompt });
+    }
+
+    setSystemPrompt(prompt: string): void {
+        if (this.messages[0]?.role !== 'system') {
+            throw new Error('Missing system message');
+        }
+
+        this.messages[0] = {
+            role: 'system',
+            content: prompt,
+        };
     }
     async sendWithTools(content: string, options: AgentOptions = {}): Promise<string> {
         options.signal?.throwIfAborted();

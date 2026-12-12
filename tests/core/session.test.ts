@@ -206,3 +206,194 @@ describe('ChatSession.sendWithTools', () => {
         expect(session.getHistory()).toEqual(before);
     });
 });
+
+
+describe('ChatSession.setSystemPrompt', () => {
+    let llm: LLMClient;
+    let agent: AgentRuntime;
+    let session: ChatSession;
+
+    const originalPrompt = 'Original system prompt';
+    const updatedPrompt = 'Updated system prompt';
+
+    beforeEach(() => {
+        llm = new LLMClient({
+            apiKey: 'test-key',
+            baseURL: 'https://example.com',
+            model: 'test-model',
+        });
+
+        agent = new AgentRuntime(llm, new ToolRegistry());
+
+        session = new ChatSession(
+            llm,
+            originalPrompt,
+            agent
+        );
+    });
+
+    it('01 - replaces the system prompt', () => {
+        session.setSystemPrompt(updatedPrompt);
+
+        expect(session.getHistory()).toEqual([
+            {
+                role: 'system',
+                content: updatedPrompt,
+            },
+        ]);
+    });
+
+    it('02 - preserves existing conversation history', async () => {
+        vi.spyOn(llm, 'chat')
+            .mockResolvedValue('Assistant response');
+
+        await session.send('First question');
+        await session.send('Second question');
+
+        const before = session.getHistory();
+
+        session.setSystemPrompt(updatedPrompt);
+
+        const after = session.getHistory();
+
+        expect(after).toHaveLength(before.length);
+        expect(after.slice(1)).toEqual(before.slice(1));
+
+        expect(after[0]).toEqual({
+            role: 'system',
+            content: updatedPrompt,
+        });
+    });
+
+    it('03 - does not accumulate system messages', () => {
+        session.setSystemPrompt('Version 1');
+        session.setSystemPrompt('Version 2');
+        session.setSystemPrompt('Version 3');
+
+        const history = session.getHistory();
+
+        expect(history.filter(m => m.role === 'system'))
+            .toHaveLength(1);
+
+        expect(history).toEqual([
+            {
+                role: 'system',
+                content: 'Version 3',
+            },
+        ]);
+    });
+
+    it('04 - uses the latest prompt in send', async () => {
+        const chat = vi.spyOn(llm, 'chat')
+            .mockResolvedValue('Assistant response');
+
+        session.setSystemPrompt(updatedPrompt);
+
+        const result = await session.send('Question');
+
+        expect(result).toBe('Assistant response');
+
+        expect(chat).toHaveBeenCalledExactlyOnceWith([
+            {
+                role: 'system',
+                content: updatedPrompt,
+            },
+            {
+                role: 'user',
+                content: 'Question',
+            },
+        ]);
+
+        expect(session.getHistory()[0]?.content)
+            .toBe(updatedPrompt);
+    });
+
+    it('05 - uses the latest prompt in sendWithTools', async () => {
+        vi.spyOn(llm, 'complete')
+            .mockResolvedValue(textMessage);
+
+        const run = vi.spyOn(agent, 'run');
+
+        session.setSystemPrompt(updatedPrompt);
+
+        await session.sendWithTools('Question');
+
+        expect(run).toHaveBeenCalledExactlyOnceWith(
+            [
+                {
+                    role: 'system',
+                    content: updatedPrompt,
+                },
+                {
+                    role: 'user',
+                    content: 'Question',
+                },
+            ],
+            {}
+        );
+
+        expect(session.getHistory()[0]?.content)
+            .toBe(updatedPrompt);
+    });
+
+    it('06 - uses the latest prompt in streamSend', async () => {
+        const stream = vi.spyOn(llm, 'streamChat')
+            .mockImplementation(async function* () {
+                yield 'Hello';
+                yield ' world';
+            });
+
+        session.setSystemPrompt(updatedPrompt);
+
+        let result = '';
+
+        for await (const chunk of session.streamSend('Question')) {
+            result += chunk;
+        }
+
+        expect(result).toBe('Hello world');
+
+        expect(stream).toHaveBeenCalledExactlyOnceWith([
+            {
+                role: 'system',
+                content: updatedPrompt,
+            },
+            {
+                role: 'user',
+                content: 'Question',
+            },
+        ]);
+
+        expect(session.getHistory()).toEqual([
+            {
+                role: 'system',
+                content: updatedPrompt,
+            },
+            {
+                role: 'user',
+                content: 'Question',
+            },
+            {
+                role: 'assistant',
+                content: 'Hello world',
+            },
+        ]);
+    });
+
+    it('07 - preserves the latest system prompt after clear', async () => {
+        vi.spyOn(llm, 'chat')
+            .mockResolvedValue('Assistant response');
+
+        await session.send('Question');
+
+        session.setSystemPrompt(updatedPrompt);
+        session.clear();
+
+        expect(session.getHistory()).toEqual([
+            {
+                role: 'system',
+                content: updatedPrompt,
+            },
+        ]);
+    });
+});
