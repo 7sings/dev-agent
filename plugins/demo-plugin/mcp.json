@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "demo-plugin": {
+      "command": "node",
+      "args": [
+        "plugins/demo-plugin/server.cjs"
+      ],
+      "allowedTools": [
+        "echo"
+      ]
+    }
+  }
+}
