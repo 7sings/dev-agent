@@ -404,7 +404,7 @@ describe('Parent-child agent integration', () => {
 
         expect(observation).toMatchObject({
             success: false,
-            error: expect.stringMatching(/not registered/i),
+            error: 'Tool is not active: delegate_review',
         });
 
         expect(child.complete).toHaveBeenCalledTimes(2);
