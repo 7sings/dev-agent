@@ -1,31 +1,33 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-12。Day 1–16 主体完成；Day 16 Skills Engineering 完成。学习者报告全量 27 文件、647/647（759ms），真实 CLI 6/6；专项 typecheck 通过。下一课 Day 17 Plugin & Tool Discovery。详见 [Day 16 日记](learning/day16.md) 与 [路线](roadmap.md)。
+更新日期：2026-12-13。Day 1–17 主体完成；Day 17 Plugin & Tool Discovery 完成。学习者本地报告 44 文件、1091/1091（1.17s），最终 npm run typecheck 通过。真实 Plugin Playground 8/8、双 Runtime Chrome MCP 动态激活和隔离、demo-plugin 启用/禁用均验证通过。下一课 Day 18 RAG Fundamentals。详见 [Day 17 日记](learning/day17.md) 与 [路线](roadmap.md)。
 
-## Day 16 最新实现
+## Day 17 最新实现
 
-- `skills/loader.ts`：discover 接受字符串或 string/SkillRoot 数组；optional 只跳过根目录 ENOENT。首个 await 前复制数组和配置对象，串行扫描到独立 Map，全部成功后同步清空/写入正式 Map 并保存 roots。后目录覆盖前目录；失败保留旧快照；refresh 复用成功配置；list 浅拷贝 metadata。
-- 每个根目录 realpath，一级目录扫描（跳过子目录软链接）；目标 realpath 必须严格位于真实根目录内。保存逻辑文件路径（基于真实根目录）与 rootPath；load 重做路径校验。允许根目录软链接及根内文件软链接。stat 普通文件及 <=64 KiB 检查先于 readFile；readSkill 统一读取、gray-matter trimStart、Zod 校验。name 1–64 小写字母数字及单连字符，description 1–1024；发现要求 name 等于目录，加载要求 name 等于 Map key。合法正文/description 变化可加载，但 description 仅 refresh 同步。
-- `src/core/system-prompt.ts`：纯函数 buildSystemPrompt(basePrompt, metadata[])，保留基础指令，拼接 Skill 通用使用规则和目录，空目录提示。仅类型依赖 loader。
-- `src/core/session.ts`：setSystemPrompt 校验首条 system role 后替换消息，保留历史；send/sendWithTools/streamSend/clear 使用最新系统消息。约定空闲时更新。
-- `src/index.ts`：可选用户目录 ~/.dev-agent/skills 在前，项目 skills 在后；load_skill 仍注册一次。/skills 输出列表及数量；/skills refresh 等待扫描、重建 Prompt、更新 Session、输出结果，捕获失败继续交互。刷新成功输出改为 console.log，原 stdout.write 无输出根因未独立确认。空列表仅数量 0，未补独立提示。
-- 学习者因 WebMCP 实验超限将 CLI ContextManager 配置扩大十倍至 327680/40960/20480，输入预算 266240。实际模型容量未核实，不等于解决当前轮工具结果增长。
-- 推送源码还包含 chrome-devtools MCP 实验配置（list_pages、list_webmcp_tools、execute_webmcp_tool、take_snapshot、take_screenshot、click、fill）及项目 rock-test Skill。属学习者实验，不是今日独立 WebMCP 验收；页面交互可能有副作用。
+- `src/plugins/manifest.ts`：严格 Zod manifest；name 1–64 小写字母数字和单连字符，稳定三段版本，非空 description 1–1024，mcp/skills 至少一个。plugin.json 普通文件、64 KiB 上限；能力路径相对插件根、逻辑及 realpath 严格包含、目标类型校验。共用 `src/utils/path-utils.ts`。路径校验不是沙箱。
+- `discovery.ts`：扫描 plugins 一级真实子目录，跳过子目录软链接，目录名必须匹配 manifest.name；发现阶段非法插件 fail fast。selectEnabledPlugins 按配置顺序选择，未知名称报错。`config.ts`：严格 enabledPlugins 唯一名称数组，缺文件（ENOENT）默认空，其余错误传播；CLI 空列表跳过发现。
+- `manager.ts`：首个 await 前复制插件及 manifest，拒绝重复名称；每个插件独立 McpManager，依次初始化至共享 Registry，再一次性 discover 所有 Skill roots。优先级：按配置顺序插件根 < 用户根 < 项目根（后者覆盖前者）。失败尽力关闭已经初始化的 manager 并恢复 idle，旧 Skill 快照保留；非跨模块原子事务。idle/initializing/ready/closing 状态机；并发 close 共用清理任务，清理 MCP，不热卸载 Skill。refresh 继续使用成功根配置。
+- `active-tool-set.ts`：Set 去重、activate/has/list、独立数组。`search-tools.ts`：名称/描述小写连续子串匹配、注册顺序返回；空 query 无结果；search_tools 参数严格 query 1–200（trim）、limit 1–20（默认 10），返回名称/描述，不返回 Schema。
+- `ToolRegistry.getSchemas(names?)`：undefined 全部，[] 空，按传入顺序去重并跳过未知，返回原 Schema 引用。AgentOptions.initialActiveTools 可选，createActiveToolSet 每 run 新建集合，undefined 兼容全部、显式名单过滤未知。
+- `agent-support.ts`：executeToolCall 接收可选轮次 activeNames，在解析参数前拒绝非激活调用；ToolMessage.content 收窄为 string。仅 search_tools 成功结果经 Zod 校验、注册名称过滤及去重后激活（最大 20）。信任前提为宿主优先注册保留工具名称、Registry 拒绝冲突且运行中不替换。
+- legacy 与 graph 每轮使用激活集合生成 Schema，并以实际发送的 function 名称快照校验本轮调用；同轮新发现的工具不能提前执行，下一轮可用。Graph State 的 activeToolNames/roundToolNames 为替换字段，每次 invoke 独立初始化；Runtime Context 不再存固定 tools。每轮预算按实际 Schema 计算，跨 run 不保留激活但保留会话历史。
+- CLI：内置四工具及 search_tools 先注册，宿主 MCP 后初始化插件，注册 load_skill；初始激活六工具，Session 已完整透传 AgentOptions；Prompt 引导搜索缺失能力，/skills refresh 保留该规则。退出 finally 并行关闭插件和宿主 MCP（allSettled）。激活不是权限白名单；所有已注册工具仍可被搜索。
+- 示例 `plugins/demo-plugin/`：本地 Node stdio echo + demo-plugin-check Skill。根目录 plugins.json 自行启用；未提交启用配置。相对 MCP args 依赖仓库根 cwd。
 
 ## 最新验证
 
 | 模块 | 学习者本地报告 |
 |---|---|
-| 全量 Vitest | 27 文件、647/647，759ms；净增 81 |
-| Skill Loader | 88/88（原 21） |
-| load_skill | 11/11 |
-| ChatSession | 11/11（原 4） |
-| System Prompt | 7/7（新增文件） |
-| 专项合计 | 117/117，包含于全量 |
-| 真实 CLI | 6/6（学习者确认） |
-| TypeScript | 专项通过；最终全量后独立输出未提供 |
+| 全量 Vitest | 44 文件，1091/1091，1.17s；净增 444 |
+| Plugin 单元测试 | 290/290（9 文件） |
+| 工具激活与发现专项（含双 Runtime） | 154/154（含 22 个参数化 Runtime 契约测试） |
+| Plugin 真实 stdio Playground | 8/8 |
+| 真实 CLI | legacy/graph Chrome MCP 动态激活、跨 run 隔离；legacy demo-plugin 启用及禁用 |
+| TypeScript | 最终 npm run typecheck 无错误 |
 
-真实 CLI 验收：用户级发现、模型自动匹配与加载、正文更新无需刷新、新增 Skill 与上下文同步、失败保留状态并继续交互、删除同步且保留历史。AI 核对远程实现（源码提交 77defe8），未独立执行测试或覆盖率；不将历史覆盖率作为当前值。Day 15 MCP 专项及真实取消结果见 [Day 15](learning/day15.md)，今日未重跑 Playground。
+真实 CLI：legacy 激活 6→7→8；graph 同轮两次搜索、下一轮 6→8；均完成 list_pages、take_snapshot；新 run 恢复六工具。demo-plugin 启用时 load_skill → search_tools → echo → demo-plugin: day17-ok；禁用重启后无连接/Skill，精确 search_tools 返回空。禁用初次模糊请求误选 search_code，10 轮耗尽；不视为检索验证。真实快照使单轮估算输入增加约 8820（legacy），不是实际 API usage。完整插件链路在 legacy 验证，graph 插件专门自检未单独运行。
+
+首次全量 1088/1091，旧 Session Mock 空 Registry 导致两项未执行；补真实工具注册（execute 仍 Mock），Subagent 未授权递归委托错误改为 Tool is not active（仍拒绝）。最终全量和 typecheck 均通过。源码提交 7a50660；测试修复 b46195b、51f6856；示例最后提交 3857504。AI 核对远程实现，未独立运行测试或覆盖率。Day 16 历史结果见 [Day 16](learning/day16.md)。
 
 ## 当前基础架构
 
@@ -38,6 +40,8 @@
 
 ## 未完成事项与边界
 
+- Plugin/Discovery：连续子串不支持多关键词/中英文语义，待分词、评分、LLM fallback 或 Embedding；工具目录规模、辅助模型预算/取消、搜索与代码搜索歧义待验证。MCP 懒连接、运行时安装/注册/卸载、tools/list_changed、细粒度授权及信任审批尚无。当前关闭不撤销 Skill，启动/退出模式；回滚不证明外部进程退出或副作用撤销。敏感 URL 输出脱敏、Graph 重复 System Prompt 日志分级待补。
+
 - Skills：TOCTOU（realpath/stat/readFile 之间）、并发 discover/refresh、刷新取消、相对根目录及根链接变化的信任策略、显式信任审批、Registry 提交后 Prompt 更新失败的跨模块一致性、任务运行时更新 Prompt、旧历史中已加载 Skill 指令残留、总目录/元数据预算。当前只适合可信本地目录，不是沙箱；/skills 空列表文案与刷新原输出根因待补，不阻塞今日结束。
 
 - MCP：可信第三方版本固定、输出预算、自动分页边界实测、异常退出检测/重连、关闭失败追踪、运行中调用优雅关闭。严格全有或全无初始化，可选 Server 降级尚未支持。当前关闭逻辑若注销意外抛错，仍需保证 Client 清理；本地注册事务不撤销外部副作用。
@@ -46,6 +50,8 @@
 - LangGraph #3553 依赖版本及 Case 08 正式修复核验、调试日志清理；历史覆盖率不是今日覆盖率。
 - 收尾同步：本地未提交状态由学习者确认，远程文档更新后拉取，不能推断本地工作区干净。
 
-## 下一 Task：Day 17 Plugin & Tool Discovery
 
-先阅读 AGENTS.md、progress、roadmap，并检查最新 ToolRegistry、McpManager、SkillRegistry、CLI 和相关测试及本地 Git 状态。讨论 Plugin 与 Tool/MCP/Skill 的边界：能力组织、配置、发现、授权、生命周期及命名冲突；先选最小可验证的设计，再逐步实现。暂不预设 Plugin 安装或自动执行外部代码；核心由学习者实现，AI 教学、Review、测试，一次一个小功能。Day 18 RAG、Day 19 Codebase Retrieval、Day 20 Context Engineering、Day 21 综合验收不变。
+
+## 下一 Task：Day 18 RAG Fundamentals
+
+先阅读 AGENTS.md、progress、roadmap，确认本地 Git 状态。理解文档切分、Embedding、相似度、Top-K 与检索结果契约，先选一个最小可验证的 Task，核心由学习者实现，AI 负责设计/Review/测试。今天的工具检索问题可作为语义检索练习的候选应用，不提前承诺具体模型或向量库；保持 Day 19 Codebase Retrieval、Day 20 Context Engineering、Day 21 综合验收计划。今日结束，不追加开发。当地工作区仍有修改（git 提示 ✗），具体内容未检查；拉取文档前先 git status，不覆盖本地配置。
