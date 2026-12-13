@@ -1,0 +1,7 @@
+{
+  "name": "demo-plugin",
+  "version": "1.0.0",
+  "description": "Day 17 local plugin smoke test",
+  "mcp": "mcp.json",
+  "skills": "skills"
+}
