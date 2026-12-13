@@ -9,6 +9,7 @@ import {
 import { ChatSession } from '../../src/core/session.js';
 import { LLMClient } from '../../src/core/llm.js';
 import { ToolRegistry } from '../../src/tools/registry.js';
+import { getCurrentTimeTool } from '../../src/tools/get-current-time.js';
 
 import type {
     ChatCompletionMessage,
@@ -58,6 +59,7 @@ describe('ChatSession.sendWithTools', () => {
         });
 
         registry = new ToolRegistry();
+        registry.register(getCurrentTimeTool);
         const agent = new AgentRuntime(llm, registry);
 
         session = new ChatSession(
