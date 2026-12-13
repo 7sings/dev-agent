@@ -5,8 +5,13 @@ import type { ChatCompletionMessage, ChatCompletionMessageToolCall } from 'opena
 import type { ContextManager } from './context-manager.js';
 import { isNonNegativeInteger, isPositiveInteger, isValidDelay, retry, TimeoutError, withTimeout } from '../utils/reliability.js';
 import { APIConnectionError, APIError } from 'openai';
-import { completeWithReliability, executeToolCall, resolveAgentOptions } from './agent-support.js';
-
+import {
+    completeWithReliability,
+    executeToolCall,
+    resolveAgentOptions,
+    createActiveToolSet,
+    extractDiscoveredToolNames,
+} from './agent-support.js';
 export interface AgentRunner {
     // TODO:
     // 定义 run 方法
@@ -28,6 +33,9 @@ export interface AgentOptions {
 
     /** 单次工具执行超时 */
     toolTimeoutMs?: number;
+
+    initialActiveTools?: readonly string[];
+
 }
 
 export interface AgentResult {
@@ -84,10 +92,34 @@ export class AgentRuntime implements AgentRunner {
         const tempMessages: Message[] = [...messages];
 
         // TODO 3: 获取 Tool Schemas
-        const tools = this.registry.getSchemas();
+        const activeToolSet = createActiveToolSet(
+            this.registry,
+            options.initialActiveTools
+        );
 
 
         for (let i = 0; i < maxIterations; i++) {
+            // TODO 1：获取当前激活工具名称
+            const names = activeToolSet.list();
+
+            // TODO 2：通过 registry.getSchemas(names)
+            // 获取本轮实际暴露的 Schema
+            const tools = this.registry.getSchemas(names);
+
+            // TODO 3：根据实际暴露的 Schema
+            // 创建本轮独立的 ReadonlySet<string> 快照
+            // 创建本轮执行快照
+            const activeNames: ReadonlySet<string> = new Set(
+                tools
+                    .filter(tool => tool.type === 'function')
+                    .map(tool => tool.function.name)
+            );
+            console.log(
+                '[Active Tools]',
+                tools
+                    .filter(tool => tool.type === 'function')
+                    .map(tool => tool.function.name)
+            );
             externalSignal?.throwIfAborted();
 
             // TODO 4: 初始化工具调用次数统计
@@ -144,15 +176,42 @@ export class AgentRuntime implements AgentRunner {
             for (const toolCall of assistantMessage.tool_calls) {
                 // TODO 8.1: 校验工具类型
                 externalSignal?.throwIfAborted();
+
+                // TODO 1：调用 executeToolCall()
+                // 增加本轮 activeNames 快照
                 const toolMessage = await executeToolCall(
                     this.registry,
                     toolCall,
                     {
                         timeoutMs: toolTimeoutMs,
                         signal: externalSignal,
+                        activeNames
+
                     }
                 );
+
+
+                // TODO 2：检查取消信号
                 externalSignal?.throwIfAborted();
+
+                // TODO 3：如果执行的是可信的 search_tools，
+                // 使用 extractDiscoveredToolNames()
+                // 提取发现的工具名称
+                if (
+                    toolCall.type === 'function' &&
+                    toolCall.function.name === 'search_tools'
+
+                ) {
+                    const discoveredNames = extractDiscoveredToolNames(
+                        this.registry,
+                        toolMessage.content
+                    );
+                    // TODO 4：通过 activeToolSet.activate()
+                    // 激活发现的工具
+                    activeToolSet.activate(discoveredNames);
+                }
+
+                // TODO 5：保留原有消息追加和计数逻辑
 
                 tempMessages.push(toolMessage);
                 //   更新工具调用次数

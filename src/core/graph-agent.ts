@@ -24,7 +24,9 @@ import type {
 } from './agent.js';
 import {
     completeWithReliability,
+    createActiveToolSet,
     executeToolCall,
+    extractDiscoveredToolNames,
     resolveAgentOptions,
 } from './agent-support.js';
 
@@ -45,14 +47,13 @@ import type {
 import type { LLMClient } from './llm.js';
 import type { ToolRegistry } from '../tools/registry.js';
 import type { ContextManager } from './context-manager.js';
-import { isPositiveInteger } from '../utils/reliability.js';
+import { ActiveToolSet } from '../tools/active-tool-set.js';
 
 const RuntimeContextSchema = z.object({
     llmTimeoutMs: z.number().int().positive(),
     llmMaxRetries: z.number().int().nonnegative(),
     toolTimeoutMs: z.number().int().positive(),
 
-    tools: z.array(z.custom<ChatCompletionTool>()),
 });
 
 type RuntimeContext = z.infer<
@@ -106,6 +107,12 @@ const AgentState = new StateSchema({
     // content: string
     // 可选字段，用来保存最终答案
     content: z.string().optional(),
+
+    // 当前 Run 中已激活的工具名称
+    activeToolNames: z.array(z.string()).default(() => []),
+
+    // 当前 Round 实际暴露的工具名称
+    roundToolNames: z.array(z.string()).default(() => []),
 });
 
 type State = typeof AgentState.State;
@@ -187,11 +194,6 @@ export class GraphAgentRuntime implements AgentRunner {
             throw new Error('Missing runtime context');
         }
 
-        console.log(
-            '[DEBUG] Graph callModel:',
-            state.messages[0]?.content
-        );
-
         signal?.addEventListener('abort', () => {
             console.log(
                 '[DEBUG] Graph node aborted:',
@@ -208,10 +210,23 @@ export class GraphAgentRuntime implements AgentRunner {
         // 输出模型调用轮次
         // [Agent] Iteration N
         console.log(`[Agent] Iteration ${state.iterations + 1}`);
+        // TODO 1：根据 state.activeToolNames
+        // 获取本轮实际暴露的 Tool Schema
+        const tools = this.registry.getSchemas(state.activeToolNames);
+        console.log(
+            '[Active Tools]',
+            tools
+                .filter(tool => tool.type === 'function')
+                .map(tool => tool.function.name)
+        );
+
+        // TODO 2：根据 tools 提取工具名称
+        // 创建本轮执行快照
+        const roundToolNames: string[] = tools.filter(tool => tool.type === 'function').map(tool => tool.function.name);
         // TODO 4：
         // 如果 contextManager 存在，
         // 调用 prepare(state.messages, context.tools)
-        const contextResult = this.contextManager?.prepare(state.messages, context.tools);
+        const contextResult = this.contextManager?.prepare(state.messages, tools);
         //
         // 获取 contextResult
 
@@ -240,7 +255,7 @@ export class GraphAgentRuntime implements AgentRunner {
             this.llm,
             {
                 messages: contextResult?.messages ?? state.messages,
-                tools: context.tools,
+                tools,
                 toolChoice: 'auto',
             },
             {
@@ -264,6 +279,7 @@ export class GraphAgentRuntime implements AgentRunner {
             messages: [assistantMessage],
             response: assistantMessage,
             iterations: 1,
+            roundToolNames
         }
     }
 
@@ -285,10 +301,15 @@ export class GraphAgentRuntime implements AgentRunner {
         // 检查 signal 是否取消
         signal?.throwIfAborted();
 
-        // TODO 3：
-        // 获取 registry.getSchemas()
-        const tools = this.registry.getSchemas();
+        // TODO 1：创建 ActiveToolSet
+        // 使用 options.initialActiveTools
+        const toolSet = createActiveToolSet(
+            this.registry,
+            options.initialActiveTools
+        );
 
+        // TODO 2：获取初始激活名称
+        const activeToolNames = toolSet.list();
         // TODO 4：
         // 计算 recursionLimit
         // maxIterations * 2 + 5
@@ -313,12 +334,12 @@ export class GraphAgentRuntime implements AgentRunner {
         const result = await this.graph.invoke({
             messages,
             maxIterations,
+            activeToolNames
         }, {
             context: {
                 llmTimeoutMs,
                 llmMaxRetries,
                 toolTimeoutMs,
-                tools,
             },
             signal,
             recursionLimit,
@@ -377,6 +398,15 @@ export class GraphAgentRuntime implements AgentRunner {
             throw new Error('No tool calls to execute');
         }
 
+
+        const activeToolSet = new ActiveToolSet(
+            state.activeToolNames
+        );
+
+        const activeNames: ReadonlySet<string> = new Set(
+            state.roundToolNames
+        );
+
         const toolMessages: Message[] = [];
         // TODO 4：
         // 使用 for...of 串行遍历 toolCalls
@@ -402,10 +432,19 @@ export class GraphAgentRuntime implements AgentRunner {
                     timeoutMs: context.toolTimeoutMs,
                     // TODO：
                     // signal 从 NodeConfig 获取
-                    signal: config.signal
+                    signal: config.signal,
+                    activeNames
                 },
             );
             signal?.throwIfAborted();
+            // TODO 2：判断是否为 search_tools
+            if (toolCall.type === 'function' && toolCall.function.name === 'search_tools') {
+                const discoveryNames = extractDiscoveredToolNames(this.registry, toolMessage.content);
+                activeToolSet.activate(discoveryNames);
+            }
+            // TODO 3：提取发现的工具名称
+
+            // TODO 4：更新 activeToolSet
             toolMessages.push(toolMessage);
         }
 
@@ -419,7 +458,8 @@ export class GraphAgentRuntime implements AgentRunner {
         // 不要更新 response
         return {
             messages: toolMessages,
-            toolCalls: toolMessages.length
+            toolCalls: toolMessages.length,
+            activeToolNames: activeToolSet.list()
         }
     }
 

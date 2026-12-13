@@ -2,7 +2,11 @@
 import type {
     AgentOptions,
     ToolExecutionResult,
-} from './agent.js'; import { APIConnectionError, APIError } from 'openai';
+} from './agent.js';
+
+import { APIConnectionError, APIError } from 'openai';
+
+import { z } from 'zod';
 
 import type { ChatOptions, LLMClient } from './llm.js';
 
@@ -19,6 +23,7 @@ import {
     TimeoutError,
 } from '../utils/reliability.js';
 
+import { ActiveToolSet } from '../tools/active-tool-set';
 
 
 import type {
@@ -190,6 +195,12 @@ export async function completeWithReliability(
     })
 }
 
+export type ToolMessage = Extract<
+    Message,
+    { role: 'tool' }
+> & {
+    content: string;
+};
 
 export async function executeToolCall(
     registry: ToolRegistry,
@@ -197,11 +208,14 @@ export async function executeToolCall(
     config: {
         timeoutMs: number;
         signal?: AbortSignal;
+        activeNames?: ReadonlySet<string>;
+
     },
-): Promise<Message> {
+): Promise<ToolMessage> {
     const {
         timeoutMs,
         signal: externalSignal,
+        activeNames
     } = config;
 
     // TODO 1：
@@ -228,6 +242,9 @@ export async function executeToolCall(
     let content: string;
 
     try {
+        if (activeNames !== undefined && !activeNames.has(name)) {
+            throw new Error(`Tool is not active: ${name}`);
+        }
         // TODO 4：
         // 解析 JSON 参数，声明为 unknown
         const args: unknown = JSON.parse(rawArgs);
@@ -291,4 +308,83 @@ export async function executeToolCall(
         content,
         tool_call_id: toolCall.id
     }
+}
+
+const searchToolsResultSchema = z.object({
+    success: z.literal(true),
+    data: z.object({
+        tools: z.array(
+            z.object({
+                name: z.string().min(1),
+            })
+        ).max(20),
+    }),
+});
+
+export function extractDiscoveredToolNames(
+    registry: ToolRegistry,
+    content: string
+): string[] {
+    // TODO 1：使用 JSON.parse 解析 content
+
+    // TODO 2：使用 safeParse 校验结果结构
+
+    // TODO 3：校验失败返回空数组
+
+    // TODO 4：提取工具名称
+
+    // TODO 5：过滤未注册工具并去重
+
+    // TODO 6：返回结果
+    try {
+        const data: unknown = JSON.parse(content);
+
+        const res = searchToolsResultSchema.safeParse(data);
+
+        if (!res.success) {
+            return [];
+        }
+
+        const tools = res.data.data.tools;
+        const names: string[] = [];
+        const added = new Set<string>();
+        for (const tool of tools) {
+            if (added.has(tool.name)) {
+                continue;
+            }
+            added.add(tool.name);
+            if (registry.get(tool.name)) {
+                names.push(tool.name);
+            }
+        }
+        return names;
+    } catch (error) {
+        return [];
+    }
+}
+
+
+export function createActiveToolSet(
+    registry: ToolRegistry,
+    initialNames?: readonly string[]
+): ActiveToolSet {
+    let toolNames: string[] = [];
+    // TODO 1：未指定 initialNames 时，
+    // 使用所有已注册工具的名称
+    if (initialNames === undefined) {
+        toolNames = registry.getTools().map(tool => tool.name);
+    } else {
+        // TODO 2：指定 initialNames 时，
+        // 过滤未注册的工具名称
+        for (const name of initialNames) {
+            if (registry.get(name)) {
+                toolNames.push(name);
+            }
+        }
+    }
+
+
+
+    // TODO 3：创建并返回 ActiveToolSet
+    return new ActiveToolSet(toolNames);
 }

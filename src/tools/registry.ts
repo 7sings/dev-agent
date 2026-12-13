@@ -15,9 +15,34 @@ export class ToolRegistry {
         return this.tools.get(name);
     }
 
-    getSchemas(): ChatCompletionTool[] {
-        // TODO: 返回所有工具的 schema
-        return Array.from(this.tools.values()).map((tool) => tool.schema);
+    getSchemas(
+        names?: readonly string[]
+    ): ChatCompletionTool[] {
+        // TODO 1：未传入 names 时，保持原有行为
+        if (names === undefined) {
+            return this.getTools().map(tool => tool.schema);
+        }
+        if (!names.length) {
+            return [];
+        }
+        // TODO 2：传入 names 时，按名称查找对应工具
+        const added = new Set<string>();
+        const res: ChatCompletionTool[] = [];
+        for (const name of names) {
+            const tool = this.tools.get(name);
+            // TODO 4：对重复名称去重
+            if (added.has(name)) {
+                continue;
+            }
+            // TODO 3：跳过不存在的工具
+            if (!tool) {
+                continue;
+            }
+            res.push(tool.schema);
+            added.add(name);
+        }
+        // TODO 5：返回对应的 Schema
+        return res;
     }
 
     async execute(

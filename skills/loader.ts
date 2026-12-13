@@ -4,6 +4,7 @@ import path, { join } from 'node:path';
 import matter from 'gray-matter';
 import { z } from 'zod';
 import { type Dirent } from 'node:fs';
+import { isPathInside } from '../src/utils/path-utils';
 
 const MAX_SKILL_FILE_BYTES = 64 * 1024;
 
@@ -37,17 +38,6 @@ interface SkillInfo {
     rootPath: string;
 }
 
-function isPathInside(
-    root: string,
-    target: string
-): boolean {
-    const relative = path.relative(root, target);
-
-    return relative !== '' &&
-        relative !== '..' &&
-        !relative.startsWith(`..${path.sep}`) &&
-        !path.isAbsolute(relative);
-}
 
 async function assertSkillFile(
     filePath: string
