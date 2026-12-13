@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 16 / 28（Skills Engineering 完成；本地 27 文件、647/647，真实 CLI 6/6；下一课 Plugin & Tool Discovery）**
+**当前进度：Day 17 / 28（Plugin & Tool Discovery 完成；本地 44 文件、1091/1091，typecheck 通过；下一课 RAG Fundamentals）**
 
 ## 功能
 
@@ -38,6 +38,8 @@
 - [x] MCP 工具白名单（默认拒绝）、最终名称校验、SDK Signal 透传、批量原子注册与 Manager 生命周期
 - [x] Skills 多目录发现、优先级、原子快照刷新、路径/文件/元数据校验及正文按需加载
 - [x] 用户级 Skill、CLI 动态刷新与 System Prompt 同步
+- [x] Plugin Manifest、配置驱动发现、MCP/Skill 生命周期协调与失败回滚
+- [x] ActiveToolSet、关键词工具发现、逐轮 Schema 暴露及执行校验（legacy / graph）
 - [x] LangGraph 基础工作流、Reducer、并行与三种 Streaming Mode（Playground）
 - [x] LangGraph 条件路由、循环、Command 与错误恢复 Mock Agent Loop（Playground）
 - [x] GraphAgentRuntime：真实模型/工具图编排、公共可靠性能力、CLI Runtime 切换
@@ -58,7 +60,8 @@
 - [ ] Human-in-the-loop
 - [ ] MCP 异常退出检测、自动重连、优雅关闭、关闭失败追踪与输出预算
 - [ ] Skills 并发刷新控制、文件系统竞态防护、显式信任管理
-- [ ] Tool Discovery、Plugin 管理及持久化 Subagent 任务编排
+- [ ] 语义工具检索、MCP 懒加载及运行时 Plugin 注册/卸载
+- [ ] 持久化 Subagent 任务编排
 - [ ] RAG
 - [ ] Agent Evaluation
 - [ ] Tracing 与可观测性
@@ -109,6 +112,8 @@ dev-agent/
 │   │   ├── read-file.ts
 │   │   ├── search-code.ts
 │   │   ├── load-skill.ts
+│   │   ├── active-tool-set.ts
+│   │   ├── search-tools.ts
 │   │   ├── scoped-registry.ts
 │   │   └── subagent-tool.ts
 │   ├── mcp/
@@ -116,9 +121,15 @@ dev-agent/
 │   │   ├── manager.ts
 │   │   ├── adapter.ts
 │   │   └── project-server.ts
+│   ├── plugins/
+│   │   ├── manifest.ts
+│   │   ├── discovery.ts
+│   │   ├── config.ts
+│   │   └── manager.ts
 │   ├── utils/
 │   │   ├── reliability.ts
 │   │   ├── safe-path.ts
+│   │   ├── path-utils.ts
 │   │   └── ripgrep.ts
 │   ├── playground/
 │   │   ├── function-calling.ts
@@ -127,6 +138,7 @@ dev-agent/
 │   │   ├── mcp-manager.ts
 │   │   ├── mcp-cancel-server.ts
 │   │   ├── mcp-cancel-test.ts
+│   │   ├── plugin-integration.ts
 │   │   ├── langgraph-basic.ts
 │   │   ├── langgraph-parallel.ts
 │   │   ├── langgraph-stream.ts
@@ -156,6 +168,7 @@ dev-agent/
 │   └── rock-test/
 │       └── SKILL.md
 ├── mcp.json
+├── plugins/                 # 本地可信插件，含 demo-plugin
 ├── tests/
 │   ├── core/
 │   │   ├── session.test.ts
@@ -208,7 +221,8 @@ dev-agent/
 │       ├── day13.md
 │       ├── day14.md
 │       ├── day15.md
-│       └── day16.md
+│       ├── day16.md
+│       └── day17.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -245,6 +259,12 @@ flowchart TD
     Context --> Estimator["TokenEstimator"]
     LLM --> Provider
     Registry --> Tools
+    CLI --> Plugin["PluginManager"]
+    Plugin --> MCP
+    Plugin --> Skills
+    Agent --> Active["ActiveToolSet / round snapshot"]
+    Graph --> Active
+    Active --> Registry
     CLI --> MCP["McpManager"]
     MCP --> Adapter["MCP Adapter"]
     Adapter --> Registry
@@ -329,7 +349,7 @@ CLI 创建一个共享实例（327680 / 40960 / 20480；输入预算 266240，�
 | getTools() | 返回独立数组，保留 Tool 引用 |
 | unregister(name) | 删除指定工具并返回是否存在 |
 | get() | 根据名称查询工具 |
-| getSchemas() | 获取已注册工具的 Schema |
+| getSchemas(names?) | 未指定时返回全部；指定时按名称顺序去重、跳过未知名称；空数组返回空 |
 | execute(name, args, signal?) | 动态执行指定工具并透传取消信号 |
 
 新增工具无需修改核心分发逻辑。
@@ -344,13 +364,21 @@ CLI 创建一个共享实例（327680 / 40960 / 20480；输入预算 266240，�
 
 Adapter 将 inputSchema 转为 Function Calling parameters，使用 SDK listTools() 自动分页（本地类型注释确认默认上限 64 页，未单独实测），转发 callTool(params, { signal })，取消优先并保留原始 reason。Manager 通过共享临时 Registry 暂存全部 Server 工具，全部成功才批量提交；失败尽力关闭 Client。idle/initializing/ready/closing 状态机防止重复及并发初始化；并发 close 等待同一清理任务，先注销归属本 Manager 的工具再关闭连接。仅支持 stdio，不支持热插拔或自动重连；关闭失败尚未追踪。
 
-SkillRegistry 支持单目录字符串或多目录配置数组，CLI 先扫描可选用户目录 `~/.dev-agent/skills/`，再扫描必选项目目录 `./skills/`，后者同名覆盖前者。每次 discover 在首个 await 前复制配置，所有目录扫描成功后同步替换 Map 与 roots；失败保留旧注册快照。refresh 复用上一次成功配置，list 返回独立 metadata 副本。
+SkillRegistry 支持单目录字符串或多目录配置数组，CLI 按启用配置顺序先扫描插件 Skill 根，再扫描可选用户目录 `~/.dev-agent/skills/` 和必选项目目录 `./skills/`，后扫描者覆盖前者。每次 discover 在首个 await 前复制配置，所有目录扫描成功后同步替换 Map 与 roots；失败保留旧注册快照。refresh 复用上一次成功配置，list 返回独立 metadata 副本。
 
 发现和加载均解析真实路径、检查目标严格位于对应真实根目录内，再通过 stat 校验普通文件及 64 KiB 上限，使用 gray-matter + Zod 解析 metadata。发现要求名称与子目录一致，加载要求名称与注册 key 一致；正文可动态修改，description 需刷新同步。根目录软链接允许，一级 Skill 子目录软链接跳过，文件软链接不得越界。路径检查不是 OS 沙箱，仍存在 TOCTOU。
 
 `buildSystemPrompt(basePrompt, skills.list())` 注入通用 Skill 规则及 metadata；`load_skill` 按名称读取最新正文。发现阶段仍读取完整文件，但正文不预注入模型上下文。CLI 的 /skills refresh 成功后更新 System Prompt，保留历史；扫描失败保持旧快照并继续交互。仅使用可信目录；目前没有显式信任审批、脚本执行或 Plugin 安装机制。
 
 MCP 是外部能力接入协议，Function Calling 是模型工具调用机制，Skill 是知识与流程复用。均通过既有 Registry / AgentRuntime 协作。
+
+### Plugin 与动态工具发现
+
+根目录可选 `plugins.json` 声明 `enabledPlugins`（缺失或空列表默认禁用）。`plugins/<name>/plugin.json` 声明版本、描述及相对 MCP 配置/Skill 路径；严格校验名称、文件大小、真实路径与目标类型。PluginManager 启动时按配置顺序初始化各 MCP Manager，再统一发现 Skill；失败尽力回滚已注册 MCP 工具，保留旧 Skill 快照。退出时关闭插件与宿主 MCP 连接。仅限可信本地插件，不提供沙箱、热卸载或运行时安装；MCP command/args 相对当前工作目录执行。
+
+Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`initialActiveTools` 未指定时兼容全部工具，显式空数组不暴露工具。CLI 初始暴露六个内置工具（时间、目录、文件、代码搜索、load_skill、search_tools）。`search_tools` 对名称/描述做大小写不敏感的连续子串匹配，返回名称和描述（默认 10，最多 20）；仅可信搜索工具的合法成功结果可累计激活已注册名称。下一轮才暴露新增 Schema；同一轮执行按该轮 Schema 名称快照校验，未激活调用拒绝。每轮按实际 Schema 重算上下文预算。激活不是授权白名单，全部已注册工具仍可被发现。新 run 重置激活集合，历史仍保留。
+
+示例插件见 [demo-plugin](plugins/demo-plugin/README.md)。从仓库根目录启动，将 `demo-plugin` 加入本地 `plugins.json` 的 enabledPlugins 后，可用 `/skills` 和 `demo-plugin-check` 完成真实 MCP + Skill + 动态激活自检；移除启用项并重启即可禁用。默认不启用示例。
 
 ## Agent Loop 与 Function Calling
 
@@ -606,6 +634,8 @@ npm run test:coverage
 
 ### 测试结果
 
+Day 17 学习者本地报告（2026-12-13）：44 文件、1091/1091（1.17s），净增 444；插件专项 290、双 Runtime 激活契约 22/22，真实插件 Playground 8/8；真实 legacy/graph Chrome MCP 动态激活及跨 run 隔离、demo-plugin 启用/禁用 CLI 验证通过。最终 npm run typecheck 无错误。旧 Session Mock 补注册、Subagent 拒绝断言更新后全量通过。AI 未独立运行测试或重测覆盖率。
+
 Day 16 学习者本地报告（2026-12-12）：27 文件、647/647（759ms），较 Day 15 净增 81；Loader 88、load_skill 11、Session 11、System Prompt 7，专项 117/117（包含于全量）；专项 typecheck 通过，最终全量后的独立 typecheck 输出未提供。真实 CLI 6/6 据学习者确认，覆盖用户 Skill、模型加载、正文更新、新增刷新、失败保护及删除同步。AI 核对远程源码，未独立运行测试或重测覆盖率。
 
 Day 14 学习者本地报告（2026-12-10）：25 文件、501 passed / 1 skipped（502），1.34s；新增 51 正式用例，46/46 Playground；此前 typecheck 通过。Case 08 在 LangGraph 1.7.7 受嵌套 Signal 缺陷影响，临时依赖补丁专项验证通过，待正式发版后全量复测。远程读取时 Case 08 未 skip，调试日志仍在；未独立运行或重测覆盖率。
@@ -773,6 +803,7 @@ CLI
 | Day 14：Integrated Practice | 核心集成完成，Case 08 正式依赖修复仍待核实 | [学习日记](docs/learning/day14.md) |
 | Day 15：MCP Engineering | 完成，566/566 全量测试、5/5 真实 stdio 取消 | [学习日记](docs/learning/day15.md) |
 | Day 16：Skills Engineering | 完成，647/647 全量测试、6/6 真实 CLI | [学习日记](docs/learning/day16.md) |
+| Day 17：Plugin & Tool Discovery | 完成，1091/1091 全量、8/8 插件 Playground、真实双 Runtime 与插件启停 | [学习日记](docs/learning/day17.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -783,6 +814,9 @@ Day 7：学习者本地 Playground 97/97；真实 CLI 验证搜索定位、跨�
 Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4 个场景完成，Skill 自动激活后第 4 轮 LLM 请求 60s 超时，完整审查报告未验证。修复后 MCP Playground 10/10（17576.46ms）；完整 Skill 审查仍待复测。Day 8 已重新运行正式回归与类型检查，并补充 84 个 MCP & Skills 单元测试；完整 Skill 审查仍待复测。
 
 ## 当前局限
+
+- 工具发现仅连续子串匹配，多关键词与跨语言语义检索不足；模型可能误选 search_code 并耗尽迭代预算。待分词/评分、LLM 或 Embedding 检索、停止策略。
+- Plugin 启动时连接并注册全部启用 MCP；尚无懒连接、运行时注册/卸载、tools/list_changed 同步或显式信任审批。路径校验和回滚不是 OS 沙箱或外部事务；激活集合不是授权边界。工具结果仍可能膨胀或暴露敏感 URL 参数，需输出预算、脱敏和日志分级。
 
 - GraphAgentRuntime 已集成真实模型/工具与 CLI；默认仍为 legacy。正式 Runtime 尚无 Checkpoint、HITL 或流式工具调用；Subagent Adapter 已实现并通过 Mock 集成验证，尚未验证真实多 Agent 模型请求；SQLite 持久化与人工审批已在独立 Playground 验证；审批参数绑定与统一任务接口仅设计，尚无多进程互斥、持久化会话版本或工具幂等性保障。节点失败不会回滚外部工具副作用。
 
