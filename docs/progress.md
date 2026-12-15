@@ -1,33 +1,39 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-13。Day 1–17 主体完成；Day 17 Plugin & Tool Discovery 完成。学习者本地报告 44 文件、1091/1091（1.17s），最终 npm run typecheck 通过。真实 Plugin Playground 8/8、双 Runtime Chrome MCP 动态激活和隔离、demo-plugin 启用/禁用均验证通过。下一课 Day 18 RAG Fundamentals。详见 [Day 17 日记](learning/day17.md) 与 [路线](roadmap.md)。
+更新日期：2026-12-15。Day 1–18 主体完成；Day18 RAG Fundamentals 完成。学习者本地报告 49 文件、1304/1304（1.21s），新增 213，npm run typecheck 无错误。真实 Ollama BGE-M3 语义检索 8/8 Top-1，平均 20.90ms（小规模实验）。下一课 Day19 Codebase Retrieval。详见 [Day18 日记](learning/day18.md)、[Day17 日记](learning/day17.md) 与 [路线](roadmap.md)。
 
-## Day 17 最新实现
+## Day18 最新实现
 
-- `src/plugins/manifest.ts`：严格 Zod manifest；name 1–64 小写字母数字和单连字符，稳定三段版本，非空 description 1–1024，mcp/skills 至少一个。plugin.json 普通文件、64 KiB 上限；能力路径相对插件根、逻辑及 realpath 严格包含、目标类型校验。共用 `src/utils/path-utils.ts`。路径校验不是沙箱。
-- `discovery.ts`：扫描 plugins 一级真实子目录，跳过子目录软链接，目录名必须匹配 manifest.name；发现阶段非法插件 fail fast。selectEnabledPlugins 按配置顺序选择，未知名称报错。`config.ts`：严格 enabledPlugins 唯一名称数组，缺文件（ENOENT）默认空，其余错误传播；CLI 空列表跳过发现。
-- `manager.ts`：首个 await 前复制插件及 manifest，拒绝重复名称；每个插件独立 McpManager，依次初始化至共享 Registry，再一次性 discover 所有 Skill roots。优先级：按配置顺序插件根 < 用户根 < 项目根（后者覆盖前者）。失败尽力关闭已经初始化的 manager 并恢复 idle，旧 Skill 快照保留；非跨模块原子事务。idle/initializing/ready/closing 状态机；并发 close 共用清理任务，清理 MCP，不热卸载 Skill。refresh 继续使用成功根配置。
-- `active-tool-set.ts`：Set 去重、activate/has/list、独立数组。`search-tools.ts`：名称/描述小写连续子串匹配、注册顺序返回；空 query 无结果；search_tools 参数严格 query 1–200（trim）、limit 1–20（默认 10），返回名称/描述，不返回 Schema。
-- `ToolRegistry.getSchemas(names?)`：undefined 全部，[] 空，按传入顺序去重并跳过未知，返回原 Schema 引用。AgentOptions.initialActiveTools 可选，createActiveToolSet 每 run 新建集合，undefined 兼容全部、显式名单过滤未知。
-- `agent-support.ts`：executeToolCall 接收可选轮次 activeNames，在解析参数前拒绝非激活调用；ToolMessage.content 收窄为 string。仅 search_tools 成功结果经 Zod 校验、注册名称过滤及去重后激活（最大 20）。信任前提为宿主优先注册保留工具名称、Registry 拒绝冲突且运行中不替换。
-- legacy 与 graph 每轮使用激活集合生成 Schema，并以实际发送的 function 名称快照校验本轮调用；同轮新发现的工具不能提前执行，下一轮可用。Graph State 的 activeToolNames/roundToolNames 为替换字段，每次 invoke 独立初始化；Runtime Context 不再存固定 tools。每轮预算按实际 Schema 计算，跨 run 不保留激活但保留会话历史。
-- CLI：内置四工具及 search_tools 先注册，宿主 MCP 后初始化插件，注册 load_skill；初始激活六工具，Session 已完整透传 AgentOptions；Prompt 引导搜索缺失能力，/skills refresh 保留该规则。退出 finally 并行关闭插件和宿主 MCP（allSettled）。激活不是权限白名单；所有已注册工具仍可被搜索。
-- 示例 `plugins/demo-plugin/`：本地 Node stdio echo + demo-plugin-check Skill。根目录 plugins.json 自行启用；未提交启用配置。相对 MCP args 依赖仓库根 cwd。
+- src/rag/types.ts：Document/Chunk/EmbeddedChunk/SearchResult、EmbeddingProvider 与 VectorStore 接口；严格 Zod ChunkOptions（chunkSize 正整数、overlap 非负整数且小于 chunkSize）。
+- chunker.ts：滑动窗口，步长 chunkSize-overlap，UTF-16 偏移、end 排他、ID documentId:index；末尾停止，空文档无 Chunk。
+- similarity.ts：点积、模长、归一化、余弦；拒绝空、非有限分量、空槽及维度不匹配，归一化拒绝零向量；余弦 clamp。极端数值稳定性未覆盖。
+- vector-store.ts：Map 内存索引，先批量校验和归一化，再同步 add；同 ID 覆盖、维度约束、查询归一化、点积及稳定降序 Top-K；返回独立 Chunk metadata，无 embedding。removeDocument/clear 删除并在空时重置维度。线性扫描 O(ND) 加排序 O(N log N)。
+- embedding-provider.ts：OpenAI SDK 配置 apiKey/baseURL/model，批量 float；校验非空白输入、空槽、响应数量/index/唯一性/维度/向量合法性，恢复输入顺序；入口及成功 await 后取消检查、Signal 透传、原异常传播。未自研拆批/retry/deadline。
+- retriever.ts：依赖注入；indexDocuments 校验配置、切分过滤纯空白、一次 embed、检查数量和位置、一次 add；retrieve 校验 query/topK 后空 Store 短路，单向量化并 search；取消后不提交或搜索。removeDocument/clear/size 委托。V1 追加及同 ID 覆盖，不支持整文档原子替换。
+- scripts/rag-similarity-demo.ts 与 rag-retrieval-demo.ts：本地 Ollama OpenAI 兼容接口，bge-m3；不修改 CLI、Runtime、ToolRegistry 或生产 search_tools。
 
 ## 最新验证
 
 | 模块 | 学习者本地报告 |
 |---|---|
-| 全量 Vitest | 44 文件，1091/1091，1.17s；净增 444 |
-| Plugin 单元测试 | 290/290（9 文件） |
-| 工具激活与发现专项（含双 Runtime） | 154/154（含 22 个参数化 Runtime 契约测试） |
-| Plugin 真实 stdio Playground | 8/8 |
-| 真实 CLI | legacy/graph Chrome MCP 动态激活、跨 run 隔离；legacy demo-plugin 启用及禁用 |
-| TypeScript | 最终 npm run typecheck 无错误 |
+| Chunker | 35/35 |
+| Similarity | 44/44 |
+| VectorStore | 48/48 |
+| EmbeddingProvider（Mock SDK） | 40/40 |
+| Retriever（单元及真实 Store + Mock Provider） | 46/46 |
+| 全量 Vitest | 49 文件，1304/1304，1.21s；新增 213 |
+| TypeScript | npm run typecheck 无错误 |
+| 真实 Ollama | 原生及兼容接口 3×1024 维，真实 SDK 调用成功 |
+| 工具检索 | 六个模拟工具、八正样本：子串 1/8，语义 8/8 Hit@1 和 Hit@3；平均 0.0290ms vs 20.90ms；索引 212.29ms |
 
-真实 CLI：legacy 激活 6→7→8；graph 同轮两次搜索、下一轮 6→8；均完成 list_pages、take_snapshot；新 run 恢复六工具。demo-plugin 启用时 load_skill → search_tools → echo → demo-plugin: day17-ok；禁用重启后无连接/Skill，精确 search_tools 返回空。禁用初次模糊请求误选 search_code，10 轮耗尽；不视为检索验证。真实快照使单轮估算输入增加约 8820（legacy），不是实际 API usage。完整插件链路在 legacy 验证，graph 插件专门自检未单独运行。
+真实实验：香蕉/Banana 0.4997，句子版 0.6716，但英文苹果句对英文香蕉句 0.7190；上下文不保证排名改善。无对应能力的晚餐查询 Top-1 0.4918，读取网页内容 0.6696；全局阈值不能同时保留所有有效查询并拒绝能力缺失。相似度不是概率，相关性不是能力匹配；小样本非生产评测，基线非 BM25/正式 search_tools。具体数据见日记。代码提交 [29ffadd](https://github.com/7sings/dev-agent/commit/29ffaddee6c1d6650a0e36877d4af3c800be67f8)，AI 核对远程源码与文件列表，未独立执行测试或覆盖率。
 
-首次全量 1088/1091，旧 Session Mock 空 Registry 导致两项未执行；补真实工具注册（execute 仍 Mock），Subagent 未授权递归委托错误改为 Tool is not active（仍拒绝）。最终全量和 typecheck 均通过。源码提交 7a50660；测试修复 b46195b、51f6856；示例最后提交 3857504。AI 核对远程实现，未独立运行测试或覆盖率。Day 16 历史结果见 [Day 16](learning/day16.md)。
+## Day18 未完成事项与边界
+
+- Retrieval 原型尚未把检索结果注入 LLM；生产 search_tools 仍为连续子串。精确工具名短路、混合检索、重排序、阈值、负样本评测为候选方案。
+- 尚无仓库扫描、结构化代码切分、持久化、内容 hash 增量索引、模型身份/版本/配置校验、整文档原子替换、并发索引协调。文档缩短后旧 Chunk 残留。不同模型即使维度相同也不能假设向量空间兼容。
+- 向量批次/文档总量预算、SDK 超时与默认重试策略、数值极端情况、CPU 密集检索阻塞待研究。Signal 不保证底层立即停止。
+- 本地 Ollama 下载曾遇 Fake-IP 非公网地址安全拒绝；学习者已确认下载成功，最终网络配置未记录。脚本需要本地服务与模型，不属于全量自动测试。
 
 ## 当前基础架构
 
@@ -40,7 +46,7 @@
 
 ## 未完成事项与边界
 
-- Plugin/Discovery：连续子串不支持多关键词/中英文语义，待分词、评分、LLM fallback 或 Embedding；工具目录规模、辅助模型预算/取消、搜索与代码搜索歧义待验证。MCP 懒连接、运行时安装/注册/卸载、tools/list_changed、细粒度授权及信任审批尚无。当前关闭不撤销 Skill，启动/退出模式；回滚不证明外部进程退出或副作用撤销。敏感 URL 输出脱敏、Graph 重复 System Prompt 日志分级待补。
+- Plugin/Discovery：连续子串不支持多关键词/中英文语义，Day18 已在独立实验验证 Embedding，待分词、评分、LLM fallback 或正式接入 Embedding；工具目录规模、辅助模型预算/取消、搜索与代码搜索歧义待验证。MCP 懒连接、运行时安装/注册/卸载、tools/list_changed、细粒度授权及信任审批尚无。当前关闭不撤销 Skill，启动/退出模式；回滚不证明外部进程退出或副作用撤销。敏感 URL 输出脱敏、Graph 重复 System Prompt 日志分级待补。
 
 - Skills：TOCTOU（realpath/stat/readFile 之间）、并发 discover/refresh、刷新取消、相对根目录及根链接变化的信任策略、显式信任审批、Registry 提交后 Prompt 更新失败的跨模块一致性、任务运行时更新 Prompt、旧历史中已加载 Skill 指令残留、总目录/元数据预算。当前只适合可信本地目录，不是沙箱；/skills 空列表文案与刷新原输出根因待补，不阻塞今日结束。
 
@@ -48,10 +54,11 @@
 - Context：真实 Tokenizer/Usage 校准、输出长度限制、当前轮工具结果压缩、按行读取、重复探索停止；完整历史持续增长。
 - Runtime：整体 deadline、幂等性、Jitter/Retry-After、会话持久化/并发 CAS、正式 Checkpoint/HITL 与共享预算；普通/流式聊天尚未接入自研可靠性。
 - LangGraph #3553 依赖版本及 Case 08 正式修复核验、调试日志清理；历史覆盖率不是今日覆盖率。
-- 收尾同步：本地未提交状态由学习者确认，远程文档更新后拉取，不能推断本地工作区干净。
+- 收尾同步：学习者已推送 Day18 代码；远程文档更新后需拉取，不能推断当前本地工作区干净。
 
 
 
-## 下一 Task：Day 18 RAG Fundamentals
 
-先阅读 AGENTS.md、progress、roadmap，确认本地 Git 状态。理解文档切分、Embedding、相似度、Top-K 与检索结果契约，先选一个最小可验证的 Task，核心由学习者实现，AI 负责设计/Review/测试。今天的工具检索问题可作为语义检索练习的候选应用，不提前承诺具体模型或向量库；保持 Day 19 Codebase Retrieval、Day 20 Context Engineering、Day 21 综合验收计划。今日结束，不追加开发。当地工作区仍有修改（git 提示 ✗），具体内容未检查；拉取文档前先 git status，不覆盖本地配置。
+## 下一 Task：Day19 Codebase Retrieval
+
+先读 AGENTS.md、progress、roadmap，确认本地 Git 状态。先设计安全文件扫描、过滤与 Document 契约，逐个 Task 推进代码结构切分、内容 hash 缓存/增量更新、持久化和旧索引原子替换，按实践决定范围。缓存需隔离 provider/model/version/向量配置及内容 hash。核心由学习者实现，AI 负责设计/Review/测试。Day20 Context Engineering、Day21 综合验收保持。今日结束，不追加开发。
