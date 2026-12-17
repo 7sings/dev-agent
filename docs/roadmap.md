@@ -40,11 +40,17 @@ MCP Server/Client、Skills、RAG、Context Engineering；重点理解如何将�
 | 16 | Skills Engineering | 多目录、用户 Skill、安全校验、动态刷新与上下文同步 | 完成；647/647 全量、6/6 真实 CLI |
 | 17 | Plugin & Tool Discovery | Manifest、配置、生命周期、按需激活与轮次执行校验 | 完成；1091/1091 全量、8/8 真实插件 Playground、双 Runtime 与插件启停 |
 | 18 | RAG Fundamentals | 文档切分、Embedding、相似度、Top-K 与检索契约 | 完成；1304/1304 全量，真实 BGE-M3 小样本检索 8/8 Top-1 |
-| 19 | Codebase Retrieval | 安全文件扫描、代码切分、内容 hash 增量索引、持久化与旧索引替换（按实践调整） | 下一课 |
+| 19 | Codebase Retrieval | 安全文件扫描、AST 切分、增量索引、持久化与真实检索评测 | 进行中；Task 1–3 完成，2116/2116 全量；Task 4–5 待开始 |
 | 20 | Context Engineering | 当前轮压缩、工具输出预算、重复探索控制 | 待开始 |
 | 21 | Integrated Practice | 真实代码审查、验证与复盘 | 待开始 |
 
-Day 17 后续候选（不调整课程编号）：Day 18 已完成独立 Embedding 工具检索实验；Day 19 可探索关键词分词与评分、混合检索及正式接入（未实现）；Day 20 增加 search_code/search_tools 歧义、无效探索停止、工具结果预算及脱敏；生产阶段评估 MCP 懒连接、运行时注册/卸载、tools/list_changed、信任审批、细粒度授权及日志分级。当前 ActiveToolSet 仅控制可见性及当轮调用，不等同权限白名单。以上为待研究项，不视为已实现。
+Day 17 后续候选（不调整课程编号）：Day 18 已完成独立 Embedding 工具检索实验；关键词分词与评分、混合检索及正式接入移至后续候选（未实现，不追加到 Day19 核心任务）；Day 20 增加 search_code/search_tools 歧义、无效探索停止、工具结果预算及脱敏；生产阶段评估 MCP 懒连接、运行时注册/卸载、tools/list_changed、信任审批、细粒度授权及日志分级。当前 ActiveToolSet 仅控制可见性及当轮调用，不等同权限白名单。以上为待研究项，不视为已实现。
+
+### Day19 节奏调整（2026-12-17）
+
+Day19 是多次学习会话的工程里程碑，不要求在一个自然日完成。Task 1 仓库扫描/加载、Task 2 AST 切分、Task 3 增量索引已完成；下一次先回顾数据流和相似类型（30–60 分钟），再按精力推进 Task 4 最小持久化快照与恢复，随后 Task 5 真实代码检索评测。必要时将二者分开安排，不压缩消化时间，不改变课程编号。
+
+每日约 3 小时为基准，先定核心目标与停止条件，区分必需、可选与 backlog。一次只推进一个核心任务，减少重复边界测试；扩展需求不得自动加入当天计划。以理解、实际验证和可维护性为目标，而非完成 28 个自然日打卡。
 
 ## 第四周：Production Engineering（Day 22–28）
 
