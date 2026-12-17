@@ -41,6 +41,7 @@ function createDependencies() {
     const removeDocument =
         vi.fn<VectorStore['removeDocument']>();
     const clear = vi.fn<VectorStore['clear']>();
+    const applyUpdate = vi.fn<VectorStore['applyUpdate']>();
 
     const provider = { embed };
 
@@ -50,6 +51,7 @@ function createDependencies() {
         removeDocument,
         clear,
         size: 1,
+        applyUpdate,
     };
 
     embed.mockImplementation(async texts =>
@@ -144,21 +146,25 @@ describe('Retriever unit tests', () => {
 
             expect(deps.store.add).toHaveBeenCalledWith([
                 {
-                    id: 'doc-1:0',
-                    documentId: 'doc-1',
-                    index: 0,
-                    start: 0,
-                    end: 4,
-                    content: 'ABCD',
+                    chunk: {
+                        id: 'doc-1:0',
+                        documentId: 'doc-1',
+                        content: 'ABCD',
+                        index: 0,
+                        start: 0,
+                        end: 4,
+                    },
                     embedding: [1, 0],
                 },
                 {
-                    id: 'doc-1:2',
-                    documentId: 'doc-1',
-                    index: 2,
-                    start: 8,
-                    end: 12,
-                    content: 'EFGH',
+                    chunk: {
+                        id: 'doc-1:2',
+                        documentId: 'doc-1',
+                        content: 'EFGH',
+                        index: 2,
+                        start: 8,
+                        end: 12,
+                    },
                     embedding: [1, 0],
                 },
             ]);
@@ -179,7 +185,7 @@ describe('Retriever unit tests', () => {
             const chunks = deps.store.add.mock.calls[0]?.[0];
 
             expect(chunks?.map(c => ({
-                content: c.content,
+                content: c.chunk.content,
                 embedding: c.embedding,
             }))).toEqual([
                 { content: 'ABCD', embedding: [1, 0] },

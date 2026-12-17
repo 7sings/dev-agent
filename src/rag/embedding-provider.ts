@@ -28,7 +28,11 @@ export class OpenAIEmbeddingProvider
         // TODO: 保存模型名称
         this.model = model;
     }
-
+    /**
+     * 返回与输入文本数量、顺序一一对应的合法向量。
+     * 所有向量维度必须一致。
+     * 无法满足契约时抛出异常。
+     */
     async embed(
         texts: readonly string[],
         signal?: AbortSignal,

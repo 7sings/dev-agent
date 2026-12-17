@@ -1,7 +1,9 @@
 import type {
+    Chunk,
     EmbeddedChunk,
     SearchResult,
     VectorStore,
+    VectorStoreUpdate,
 } from './types.js';
 
 import {
@@ -10,8 +12,10 @@ import {
 } from './similarity.js';
 import { isPositiveInteger } from '../utils/reliability.js';
 
-export class InMemoryVectorStore implements VectorStore {
-    private chunks = new Map<string, EmbeddedChunk>();
+export class InMemoryVectorStore<T extends Chunk = Chunk>
+    implements VectorStore<T> {
+
+    private chunks = new Map<string, EmbeddedChunk<T>>();
     private dimension: number | undefined;
 
     get size(): number {
@@ -19,8 +23,8 @@ export class InMemoryVectorStore implements VectorStore {
         return this.chunks.size;
     }
 
-    add(chunks: readonly EmbeddedChunk[]): void {
-        const normalizedChunks: EmbeddedChunk[] = [];
+    add(chunks: readonly EmbeddedChunk<T>[]): void {
+        const normalizedChunks: EmbeddedChunk<T>[] = [];
         let expectedDimension = this.dimension;
         for (const chunk of chunks) {
             if (expectedDimension === undefined) {
@@ -31,7 +35,7 @@ export class InMemoryVectorStore implements VectorStore {
             }
             const embedding = normalize(chunk.embedding);
             normalizedChunks.push({
-                ...chunk,
+                chunk: { ...chunk.chunk },
                 embedding
             })
 
@@ -40,8 +44,8 @@ export class InMemoryVectorStore implements VectorStore {
             return;
         }
 
-        for (const chunk of normalizedChunks) {
-            this.chunks.set(chunk.id, chunk);
+        for (const { chunk, embedding } of normalizedChunks) {
+            this.chunks.set(chunk.id, { chunk, embedding });
         }
         this.dimension = expectedDimension;
     }
@@ -49,7 +53,7 @@ export class InMemoryVectorStore implements VectorStore {
     search(
         query: readonly number[],
         topK: number,
-    ): SearchResult[] {
+    ): SearchResult<T>[] {
 
         if (!isPositiveInteger(topK)) {
             throw new Error(`The topK: ${topK} is invalid!`);
@@ -66,19 +70,19 @@ export class InMemoryVectorStore implements VectorStore {
         }
 
 
-        const res: SearchResult[] = [];
+        const res: SearchResult<T>[] = [];
 
-        for (const chunk of this.chunks.values()) {
+        for (const { chunk, embedding } of this.chunks.values()) {
             const rawScore = dotProduct(
-                chunk.embedding,
+                embedding,
                 normalizedQuery,
             );
 
             const score = Math.max(-1, Math.min(1, rawScore));
-            const { id, documentId, content, index, start, end } = chunk;
+
             res.push({
                 score,
-                chunk: { id, documentId, content, index, start, end }
+                chunk: { ...chunk },
             })
         }
 
@@ -87,11 +91,52 @@ export class InMemoryVectorStore implements VectorStore {
 
     }
 
+    applyUpdate(update: VectorStoreUpdate<T>): void {
+        if (
+            update.removeDocumentIds.length === 0 &&
+            update.chunks.length === 0
+        ) {
+            return;
+        }
+        // TODO 1：创建临时 Map
+        const nextChunks = new Map(this.chunks);
+        // TODO 2：删除指定文档下的全部 Chunk
+        const { removeDocumentIds, chunks } = update;
+        const toDelete = new Set(removeDocumentIds);
+        for (const [id, entry] of nextChunks) {
+            if (toDelete.has(entry.chunk.documentId)) {
+                nextChunks.delete(id);
+            }
+        }
+        // TODO 3：确定临时 Store 的向量维度
+        let expectedDimension = nextChunks.size === 0
+            ? undefined
+            : this.dimension;
+        // TODO 4：校验、归一化并添加新 Chunk
+        for (const entry of chunks) {
+            if (expectedDimension === undefined) {
+                expectedDimension = entry.embedding.length;
+            } else if (entry.embedding.length !== expectedDimension) {
+                throw new Error('Embedding dimension mismatch');
+            }
+            const embedding = normalize(entry.embedding);
+
+            nextChunks.set(entry.chunk.id, {
+                chunk: { ...entry.chunk },
+                embedding,
+            });
+        }
+
+        // TODO 5：提交 Map 和 dimension
+        this.chunks = nextChunks;
+        this.dimension = expectedDimension;
+    }
+
     removeDocument(documentId: string): number {
         let deletedCount = 0;
-        for (const chunk of this.chunks.values()) {
-            if (documentId === chunk.documentId) {
-                this.chunks.delete(chunk.id);
+        for (const entry of this.chunks.values()) {
+            if (documentId === entry.chunk.documentId) {
+                this.chunks.delete(entry.chunk.id);
                 deletedCount++;
             }
         }

@@ -60,9 +60,9 @@ export class Retriever {
                 throw new Error(`Missing or invalid embedding at index: ${index}`);
             }
             return {
-                ...chunk,
-                embedding
-            }
+                chunk,
+                embedding,
+            };
         });
 
         this.vectorStore.add(finalChunkList);
