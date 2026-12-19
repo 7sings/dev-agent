@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 19 / 28（Task 1–3 完成；本地 59 文件、2116/2116；下一步先复盘 RAG，再推进索引持久化与真实检索评测）**
+**当前进度：Day 19 / 28 主体完成（Task 1–5；索引持久化、真实代码检索已验证；最近全量本地报告 63 文件、2145/2145，之后 Retriever 专项 47/47；最终回归/typecheck 待确认。下一阶段 Day20 Context Engineering）**
 
 ## 功能
 
@@ -44,6 +44,8 @@
 - [x] 本地 Ollama BGE-M3 语义工具检索实验（独立脚本）
 - [x] 代码仓库扫描/加载、TypeScript AST 感知切分与行号映射
 - [x] 内容 hash 增量索引、泛型 VectorStore、整文档原子替换及单实例并发保护
+- [x] JSON 索引快照、配置指纹、结构与一致性校验、原子替换保存、恢复后增量更新
+- [x] 泛型代码语义检索入口与真实 dev-agent 源码 BGE-M3 / ripgrep 对照实验
 - [x] LangGraph 基础工作流、Reducer、并行与三种 Streaming Mode（Playground）
 - [x] LangGraph 条件路由、循环、Command 与错误恢复 Mock Agent Loop（Playground）
 - [x] GraphAgentRuntime：真实模型/工具图编排、公共可靠性能力、CLI Runtime 切换
@@ -66,7 +68,7 @@
 - [ ] Skills 并发刷新控制、文件系统竞态防护、显式信任管理
 - [ ] 语义工具检索正式接入、MCP 懒加载及运行时 Plugin 注册/卸载
 - [ ] 持久化 Subagent 任务编排
-- [ ] 代码索引持久化/恢复、真实仓库检索评测、检索结果注入模型上下文
+- [ ] 代码语义检索 Tool 接入 Agent、上下文结果预算、混合检索与更广泛评测
 - [ ] Agent Evaluation
 - [ ] Tracing 与可观测性
 - [ ] Token 与成本管理
@@ -145,7 +147,9 @@ dev-agent/
 │   │   ├── typescript-parser.ts
 │   │   ├── code-chunker.ts
 │   │   ├── index-diff.ts
-│   │   └── incremental-indexer.ts
+│   │   ├── incremental-indexer.ts
+│   │   ├── index-snapshot.ts
+│   │   └── index-persistence.ts
 │   ├── utils/
 │   │   ├── reliability.ts
 │   │   ├── safe-path.ts
@@ -193,9 +197,10 @@ dev-agent/
 │   ├── rag-similarity-demo.ts
 │   ├── rag-retrieval-demo.ts
 │   ├── ast-demo.ts
-│   └── code-chunk-demo.ts
+│   ├── code-chunk-demo.ts
+│   └── code-retrieval-demo.ts
 ├── tests/
-│   ├── rag/                 # 十五个 RAG 专项测试文件
+│   ├── rag/                 # 十九个 RAG 专项测试文件
 │   ├── core/
 │   │   ├── session.test.ts
 │   │   ├── system-prompt.test.ts
@@ -308,11 +313,13 @@ flowchart TD
 
 ### RAG Retrieval（独立原型）
 
-Retriever 注入 EmbeddingProvider 与 VectorStore：文档切分并过滤空白 Chunk，批量向量化后原子 add；查询向量化后以归一化点积计算余弦并返回 Top-K。当前 Map 内存索引支持同 ID 覆盖、文档删除与清空，以及泛型 metadata 和整文档原子替换 applyUpdate；尚无持久化，未接入 Agent Runtime、生产 search_tools 或生成上下文。
+Retriever 注入 EmbeddingProvider 与 VectorStore：文档切分并过滤空白 Chunk，批量向量化后原子 add；通用 `retrieveChunks<T>()` 复用查询向量化与归一化点积 Top-K，保留 CodeChunk 文件及行号元数据。Map 内存索引支持文档删除、整文档原子替换与独立数据导出；磁盘快照用于恢复内存索引，仍未接入 Agent Runtime、生产 search_tools 或自动上下文注入。
 
-IncrementalIndexer 将仓库扫描、严格 UTF-8 加载与 SHA-256、AST 顶层节点切分、Manifest Diff、批量 Embedding 串联，仅更新新增/修改文件并删除过期向量；同一实例的两种更新入口共享 Reject 锁，提交前异常/取消保留旧状态。代码检索入口、持久化与真实评测待完成。详见 [Day19](docs/learning/day19.md)。
+IncrementalIndexer 串联仓库扫描、严格 UTF-8 加载与 SHA-256、AST 顶层节点切分、Manifest Diff、批量 Embedding；仅更新新增/修改文件并删除过期向量。两种更新入口共享 Reject 锁，提交前异常/取消保留旧状态；`createSnapshot()` / `restoreSnapshot()` 配合 `saveIndexSnapshot()` / `loadIndexSnapshot()` 完成 JSON 快照闭环，包含版本、仓库路径、模型身份及切分指纹、Manifest 与向量片段，支持结构/兼容性/一致性校验及临时文件 rename 替换。
 
 本地 Ollama 启动并下载 bge-m3 后，可运行 `npx tsx scripts/rag-similarity-demo.ts` 与 `npx tsx scripts/rag-retrieval-demo.ts`。学习者实测六个模拟工具、八个正样本：语义 Hit@1/3 均 8/8，简化子串基线均 1/8；平均 20.90ms vs 0.0290ms，索引 212.29ms。负样本仍可能被高分召回，结果不代表大规模工具库质量。详见 [Day18](docs/learning/day18.md)。
+
+Day19 真实实验：本地 Ollama bge-m3，`src/` 101 文件、702 Chunk（1200/100）；首次索引更新 35.47s，恢复 84.18ms、未变增量更新 37.25ms、零文档重新 Embedding。四个冒烟查询两轮共 40 个返回片段位置校验通过；六个探索性样本语义 Hit@1 3/6、Hit@5 5/6，ripgrep 原始问题全部匹配文件命中 2/6、人工关键词 6/6，指标口径不同。可运行 `RAG_MODEL_ID=ollama:bge-m3:latest npx tsx scripts/code-retrieval-demo.ts --rebuild`，第二次去掉 `--rebuild` 使用 `.cache/` 快照；实际实验使用 latest 标签，可靠模型版本/摘要需调用方提供。详见 [Day19](docs/learning/day19.md)。
 
 ### LLMClient
 
@@ -841,7 +848,7 @@ CLI
 | Day 16：Skills Engineering | 完成，647/647 全量测试、6/6 真实 CLI | [学习日记](docs/learning/day16.md) |
 | Day 17：Plugin & Tool Discovery | 完成，1091/1091 全量、8/8 插件 Playground、真实双 Runtime 与插件启停 | [学习日记](docs/learning/day17.md) |
 | Day 18：RAG Fundamentals | 完成，1304/1304 全量、真实 BGE-M3 小样本 8/8 Top-1 | [学习日记](docs/learning/day18.md) |
-| Day 19：Codebase Retrieval | 进行中，Task 1–3 完成，2116/2116 全量 | [学习日记](docs/learning/day19.md) |
+| Day 19：Codebase Retrieval | Task 1–5 完成，真实源码索引与恢复验证；最近全量 2145/2145，最终回归/typecheck 待确认 | [学习日记](docs/learning/day19.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -853,7 +860,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 ## 当前局限
 
-- RAG 仍为独立原型；已实现 AST 感知 UTF-16 切分、增量 Embedding 与整文档原子替换，仍为线性扫描和内存存储。尚无持久化、模型身份校验、向量拆批、真实代码检索评测或生产工具发现接入。仓库扫描并非文件系统原子快照或安全沙箱，单实例单仓库为使用约定。
+- RAG 仍为独立原型，支持 JSON 快照恢复到线性扫描内存索引；快照指纹仅比较调用方提供的模型 ID 与切分配置，不自动核验模型权重版本，未绑定实例的仓库/模型身份。rename 原子替换不保证断电持久性，无 fsync、多进程锁、向量拆批、完整 gitignore、严格文件系统原子快照/安全沙箱或生产工具接入。快照含源码与向量，仅适合可信本地缓存（`.cache/` 已忽略）；评测样本小，Playground 可能影响排序，精确符号仍宜结合 ripgrep。
 
 - 工具发现仅连续子串匹配，多关键词与跨语言语义检索不足；模型可能误选 search_code 并耗尽迭代预算。待分词/评分、LLM 或 Embedding 检索、停止策略。
 - Plugin 启动时连接并注册全部启用 MCP；尚无懒连接、运行时注册/卸载、tools/list_changed 同步或显式信任审批。路径校验和回滚不是 OS 沙箱或外部事务；激活集合不是授权边界。工具结果仍可能膨胀或暴露敏感 URL 参数，需输出预算、脱敏和日志分级。
