@@ -7,7 +7,7 @@ import {
     vi,
 } from 'vitest';
 
-import { Retriever } from '../../src/rag/retriever.js';
+import { retrieveChunks, Retriever } from '../../src/rag/retriever.js';
 import {
     InMemoryVectorStore,
 } from '../../src/rag/vector-store.js';
@@ -19,6 +19,7 @@ import type {
     VectorStore,
     EmbeddedChunk,
     SearchResult,
+    CodeChunk,
 } from '../../src/rag/types.js';
 
 const options: ChunkOptions = {
@@ -844,4 +845,42 @@ describe('Retriever integration tests', () => {
         expect(byId.get('doc-1:1')).toBe('EFGH');
         expect(byId.get('doc-1:2')).toBe('IJKL');
     });
+});
+it('retrieveChunks 保留 CodeChunk 的类型及行号元数据', async () => {
+    const store = new InMemoryVectorStore<CodeChunk>();
+
+    const chunk: CodeChunk = {
+        id: 'a.ts:0',
+        documentId: 'a.ts',
+        content: 'function test() {}',
+        index: 0,
+        start: 0,
+        end: 18,
+        startLine: 10,
+        endLine: 10,
+    };
+
+    store.add([
+        {
+            chunk,
+            embedding: [3, 4],
+        },
+    ]);
+
+    const provider: EmbeddingProvider = {
+        embed: vi.fn().mockResolvedValue([[3, 4]]),
+    };
+
+    const results = await retrieveChunks(
+        provider,
+        store,
+        'test function',
+        1,
+    );
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.chunk).toEqual(chunk);
+    expect(results[0]?.chunk.startLine).toBe(10);
+    expect(results[0]?.chunk.endLine).toBe(10);
+    expect(results[0]?.score).toBeCloseTo(1);
 });

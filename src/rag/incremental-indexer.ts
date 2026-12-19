@@ -8,6 +8,7 @@ import type {
     IndexedDocument,
     IndexUpdateResult,
     CodeSpan,
+    ExportableVectorStore,
 } from './types.js';
 
 import type { EmbeddedChunk } from './types.js';
@@ -25,6 +26,7 @@ import {
     loadDocuments,
     type LoadOptions,
 } from './document-loader.js';
+import { assertSnapshotCompatibility, assertSnapshotConsistency, INDEX_SNAPSHOT_VERSION, isSameFingerprint, type IndexFingerprint, type IndexSnapshot } from './index-snapshot.js';
 
 export interface RepositoryUpdateOptions {
     scan?: ScanOptions;
@@ -39,7 +41,7 @@ export class IncrementalIndexer {
 
     constructor(
         private readonly embeddingProvider: EmbeddingProvider,
-        private readonly vectorStore: VectorStore<CodeChunk>,
+        private readonly vectorStore: ExportableVectorStore<CodeChunk>,
         private readonly parser: CodeParser,
         options: ChunkOptions,
     ) {
@@ -212,4 +214,62 @@ export class IncrementalIndexer {
             return this.executeUpdate(documents, signal);
         }, signal);
     }
+
+    restoreSnapshot(
+        snapshot: IndexSnapshot,
+        repositoryRoot: string,
+        embeddingModelId: string,
+    ): void {
+        // TODO
+        if (this.updating) {
+            throw new Error('Index update already in progress');
+        }
+
+        if (
+            this.manifest.length !== 0 ||
+            this.vectorStore.size !== 0
+        ) {
+            throw new Error('Indexer must be empty before restoring');
+        }
+
+        const fingerprint: IndexFingerprint = {
+            embeddingModelId,
+            chunkOptions: this.options
+        }
+
+        assertSnapshotCompatibility(snapshot, repositoryRoot, fingerprint);
+
+        assertSnapshotConsistency(snapshot);
+
+
+        const newManifest = snapshot.manifest.map(doc => ({ ...doc }));
+
+        this.vectorStore.applyUpdate({
+            chunks: snapshot.chunks,
+            removeDocumentIds: []
+        })
+
+        this.manifest = newManifest;
+    }
+    createSnapshot(
+        repositoryRoot: string,
+        embeddingModelId: string,
+    ): IndexSnapshot {
+        // TODO
+        if (this.updating) {
+            throw new Error('Index update already in progress');
+        }
+        return {
+            version: INDEX_SNAPSHOT_VERSION,
+            repositoryRoot,
+            createdAt: new Date().toISOString(),
+            fingerprint: {
+                embeddingModelId,
+                chunkOptions: { ...this.options }
+            },
+            manifest: this.getManifest(),
+            chunks: this.vectorStore.exportChunks()
+        }
+    }
 }
+

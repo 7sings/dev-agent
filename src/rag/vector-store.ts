@@ -153,4 +153,16 @@ export class InMemoryVectorStore<T extends Chunk = Chunk>
         this.chunks.clear();
         this.dimension = undefined;
     }
+
+    exportChunks(): EmbeddedChunk<T>[] {
+        // TODO
+        const res: EmbeddedChunk<T>[] = [];
+        for (const entry of this.chunks.values()) {
+            res.push({
+                embedding: [...entry.embedding],
+                chunk: { ...entry.chunk }
+            })
+        }
+        return res;
+    }
 }

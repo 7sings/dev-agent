@@ -108,3 +108,9 @@ export interface IndexUpdateResult {
     embeddedChunks: number;
     totalChunks: number;
 }
+
+export interface ExportableVectorStore<T extends Chunk = Chunk>
+    extends VectorStore<T> {
+
+    exportChunks(): EmbeddedChunk<T>[];
+}

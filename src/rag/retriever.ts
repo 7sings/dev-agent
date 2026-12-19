@@ -77,32 +77,8 @@ export class Retriever {
     ): Promise<SearchResult[]> {
         // TODO
 
-        signal?.throwIfAborted();
 
-        if (typeof query !== 'string' || !/\S+/.test(query)) {
-            throw new Error(`Invalid query!`);
-        }
-
-        if (!isPositiveInteger(topK)) {
-            throw new Error(`Invalid topK: ${topK}!`);
-        }
-
-        if (this.vectorStore.size === 0) {
-            return [];
-        }
-
-        const result = await this.embeddingProvider.embed([query], signal);
-
-        signal?.throwIfAborted();
-
-        const embedding = result[0];
-
-        if (result.length !== 1 || !Array.isArray(embedding)) {
-            throw new Error('Invalid query embedding result');
-        }
-
-        return this.vectorStore.search(embedding, topK);
-
+        return retrieveChunks(this.embeddingProvider, this.vectorStore, query, topK, signal);
     }
 
     removeDocument(documentId: string): number {
@@ -119,4 +95,39 @@ export class Retriever {
         // TODO
         return this.vectorStore.size;
     }
+}
+
+export async function retrieveChunks<T extends Chunk>(
+    embeddingProvider: EmbeddingProvider,
+    vectorStore: VectorStore<T>,
+    query: string,
+    topK: number,
+    signal?: AbortSignal,
+): Promise<SearchResult<T>[]> {
+    // TODO
+    signal?.throwIfAborted();
+
+    if (typeof query !== 'string' || !/\S+/.test(query)) {
+        throw new Error(`Invalid query!`);
+    }
+
+    if (!isPositiveInteger(topK)) {
+        throw new Error(`Invalid topK: ${topK}!`);
+    }
+
+    if (vectorStore.size === 0) {
+        return [];
+    }
+
+    const result = await embeddingProvider.embed([query], signal);
+
+    signal?.throwIfAborted();
+
+    const embedding = result[0];
+
+    if (result.length !== 1 || !Array.isArray(embedding)) {
+        throw new Error('Invalid query embedding result');
+    }
+
+    return vectorStore.search(embedding, topK);
 }
