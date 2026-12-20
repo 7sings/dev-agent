@@ -6,6 +6,7 @@ import { z } from "zod";
 import { resolveSafePath } from "../utils/safe-path";
 
 import { defineTool } from "./define-tool";
+import { sliceLineRange } from '../utils/line-range.js';
 
 const MAX_FILE_SIZE = 64 * 1024;
 const ALLOWED_EXTENSIONS = new Set([
@@ -26,13 +27,20 @@ const SENSITIVE_NAMES = new Set([
 
 export const readFileTool = defineTool({
     name: 'read_file',
-    description: 'Read the UTF-8 content of a file within the project src directory.',
+    description: 'Read a line range from a UTF-8 file within the project src directory. ' +
+        'Prefer reading relevant lines instead of the entire file. ' +
+        'Use search results to locate the target lines before reading.',
     parameters: z.strictObject({
-        path: z.string().regex(/\S/).describe('Relative path within the project')
+        path: z.string().regex(/\S/).describe('Relative path within the project'),
+        startLine: z.int().min(1).default(1)
+            .describe('1-based starting line number'),
+
+        limit: z.int().min(1).max(500).default(200)
+            .describe('Maximum number of lines to read'),
     }),
     async execute(args, signal) {
 
-        const { path } = args;
+        const { path, startLine, limit } = args;
         const safePath = await resolveSafePath(path);
         signal?.throwIfAborted();
         const fileName = basename(safePath).toLowerCase();
@@ -65,10 +73,10 @@ export const readFileTool = defineTool({
         try {
             const content = await readFile(safePath, { encoding: 'utf-8', signal: signal });
             signal?.throwIfAborted();
-
+            const result = sliceLineRange(content, startLine, limit)
             return {
+                ...result,
                 path: relative(process.cwd(), safePath),
-                content,
             };
 
         } catch (error) {

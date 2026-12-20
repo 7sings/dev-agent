@@ -33,6 +33,10 @@ describe('readFileTool', () => {
         expect(result).toEqual({
             path: path.join('src', 'core', 'agent.ts'),
             content: 'export const agent = "test";',
+            startLine: 1,
+            endLine: 1,
+            totalLines: 1,
+            hasMore: false,
         });
     });
 
@@ -210,5 +214,70 @@ describe('readFileTool', () => {
                 path: 'src/missing.ts',
             })
         ).rejects.toThrow();
+    });
+
+    it('按指定行范围返回原始文本', async () => {
+        await writeFile(
+            path.join(workspace.root, 'src/range.ts'),
+            'a\r\nb\r\nc\r\nd',
+        );
+
+        const result = await readFileTool.execute({
+            path: 'src/range.ts',
+            startLine: 2,
+            limit: 2,
+        });
+
+        expect(result).toEqual({
+            path: path.join('src', 'range.ts'),
+            content: 'b\r\nc\r\n',
+            startLine: 2,
+            endLine: 3,
+            totalLines: 4,
+            hasMore: true,
+        });
+    });
+
+    it('默认最多读取前 200 行', async () => {
+        const lines = Array.from(
+            { length: 201 },
+            (_, i) => `line ${i + 1}`,
+        );
+
+        await writeFile(
+            path.join(workspace.root, 'src/long.ts'),
+            lines.join('\n'),
+        );
+
+        const result = await readFileTool.execute({
+            path: 'src/long.ts',
+        });
+
+        expect(result).toMatchObject({
+            content: lines.slice(0, 200).join('\n') + '\n',
+            startLine: 1,
+            endLine: 200,
+            totalLines: 201,
+            hasMore: true,
+        });
+    });
+
+    it.each([
+        { startLine: 0 },
+        { startLine: 1.5 },
+        { limit: 0 },
+        { limit: 501 },
+    ])('拒绝非法行范围 %j', async (args) => {
+        await expect(readFileTool.execute({
+            path: 'src/core/agent.ts',
+            ...args,
+        })).rejects.toThrow(z.ZodError);
+    });
+
+    it('起始行超出文件范围时抛出异常', async () => {
+        await expect(readFileTool.execute({
+            path: 'src/core/agent.ts',
+            startLine: 10000,
+        })).rejects.toThrow();
     });
 });
