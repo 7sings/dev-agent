@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 19 / 28 主体完成（Task 1–5；索引持久化、真实代码检索已验证；最近全量本地报告 63 文件、2145/2145，之后 Retriever 专项 47/47；最终回归/typecheck 待确认。下一阶段 Day20 Context Engineering）**
+**当前进度：Day 20 / 28 主体完成（两级工具正文预算、按行读取、可选最终轮次预留；学习者本地 67 文件、2203/2203，最终 typecheck 待确认；DeepSeek 收尾兼容性未通过。下一阶段 Day21 Integrated Practice）**
 
 ## 功能
 
@@ -14,7 +14,7 @@
 - [x] OpenAI 兼容模型接入
 - [x] 多轮对话与会话历史管理
 - [x] 启发式 Token 估算、输入预算与完整轮次滑动窗口
-- [x] 每轮 Agent 请求动态裁剪；完整历史与模型输入分离
+- [x] 每轮 Agent 请求动态裁剪；完整历史与模型输入分离，两级确定性工具结果预算与当前轮压力裁剪
 - [x] CLI 终端交互
 - [x] 基于 AsyncGenerator 的流式文本输出
 - [x] Function Calling
@@ -23,10 +23,10 @@
 - [x] Zod 运行时参数校验与 TypeScript 类型推导
 - [x] defineTool 工厂函数与 JSON Schema 自动生成
 - [x] 单批次多工具调用
-- [x] 多轮 Agent Loop 与最大迭代次数限制
+- [x] 多轮 Agent Loop 与最大迭代次数限制；可选预留最终无工具轮次（双 Runtime Mock 验证，默认关闭）
 - [x] 独立 AgentRuntime 与执行统计
 - [x] 结构化工具执行结果与错误反馈
-- [x] 目录探索、文件读取与基础访问控制
+- [x] 目录探索、按行范围读取与基础访问控制
 - [x] ripgrep 字面量代码搜索、全局结果截断及子进程输出预算
 - [x] 结构化模型响应
 - [x] 会话状态一致性管理
@@ -60,7 +60,7 @@
 - [ ] Streaming Function Calling
 - [ ] Agent 整体 Deadline、重试 Jitter / Retry-After 与幂等性保障
 - [ ] 真实 Tokenizer / Usage 校准与输出长度限制
-- [ ] Context Compaction、当前任务工具结果预算、按行读取与重复探索控制
+- [ ] LLM-based Context Compaction、Artifact Offloading、重复探索硬检测、Prompt Cache 评测与 Provider 收尾兼容性
 - [ ] 会话持久化
 - [ ] 正式 GraphAgentRuntime Checkpoint 与任务恢复
 - [ ] Human-in-the-loop
@@ -68,7 +68,7 @@
 - [ ] Skills 并发刷新控制、文件系统竞态防护、显式信任管理
 - [ ] 语义工具检索正式接入、MCP 懒加载及运行时 Plugin 注册/卸载
 - [ ] 持久化 Subagent 任务编排
-- [ ] 代码语义检索 Tool 接入 Agent、上下文结果预算、混合检索与更广泛评测
+- [ ] 代码语义检索 Tool 正式接入（已有 experiment 分支实验）、混合检索与更广泛评测
 - [ ] Agent Evaluation
 - [ ] Tracing 与可观测性
 - [ ] Token 与成本管理
@@ -109,6 +109,7 @@ dev-agent/
 │   │   ├── graph-agent.ts
 │   │   ├── agent-support.ts
 │   │   ├── context-manager.ts
+│   │   ├── tool-result-pruner.ts
 │   │   └── token-estimator.ts
 │   ├── tools/
 │   │   ├── types.ts
@@ -154,6 +155,8 @@ dev-agent/
 │   │   ├── reliability.ts
 │   │   ├── safe-path.ts
 │   │   ├── path-utils.ts
+│   │   ├── truncate-text.ts
+│   │   ├── line-range.ts
 │   │   └── ripgrep.ts
 │   ├── playground/
 │   │   ├── function-calling.ts
@@ -208,6 +211,8 @@ dev-agent/
 │   │   ├── graph-agent.test.ts
 │   │   ├── token-estimator.test.ts
 │   │   ├── context-manager.test.ts
+│   │   ├── context-pruning.test.ts
+│   │   ├── tool-result-pruner.test.ts
 │   │   ├── context-integration.test.ts
 │   │   └── reliability-integration.test.ts
 │   ├── tools/
@@ -229,6 +234,8 @@ dev-agent/
 │   ├── utils/
 │   │   ├── reliability.test.ts
 │   │   ├── safe-path.test.ts
+│   │   ├── truncate-text.test.ts
+│   │   ├── line-range.test.ts
 │   │   └── ripgrep.test.ts
 │   └── helpers/
 │       └── workspace.ts
@@ -255,7 +262,8 @@ dev-agent/
 │       ├── day16.md
 │       ├── day17.md
 │       ├── day18.md
-│       └── day19.md
+│       ├── day19.md
+│       └── day20.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -313,7 +321,7 @@ flowchart TD
 
 ### RAG Retrieval（独立原型）
 
-Retriever 注入 EmbeddingProvider 与 VectorStore：文档切分并过滤空白 Chunk，批量向量化后原子 add；通用 `retrieveChunks<T>()` 复用查询向量化与归一化点积 Top-K，保留 CodeChunk 文件及行号元数据。Map 内存索引支持文档删除、整文档原子替换与独立数据导出；磁盘快照用于恢复内存索引，仍未接入 Agent Runtime、生产 search_tools 或自动上下文注入。
+Retriever 注入 EmbeddingProvider 与 VectorStore：文档切分并过滤空白 Chunk，批量向量化后原子 add；通用 `retrieveChunks<T>()` 复用查询向量化与归一化点积 Top-K，保留 CodeChunk 文件及行号元数据。Map 内存索引支持文档删除、整文档原子替换与独立数据导出；磁盘快照用于恢复内存索引，主线尚未接入 Agent Runtime、生产 search_tools 或自动上下文注入；只读 semantic_search_code 在 experiment 分支试验。
 
 IncrementalIndexer 串联仓库扫描、严格 UTF-8 加载与 SHA-256、AST 顶层节点切分、Manifest Diff、批量 Embedding；仅更新新增/修改文件并删除过期向量。两种更新入口共享 Reject 锁，提交前异常/取消保留旧状态；`createSnapshot()` / `restoreSnapshot()` 配合 `saveIndexSnapshot()` / `loadIndexSnapshot()` 完成 JSON 快照闭环，包含版本、仓库路径、模型身份及切分指纹、Manifest 与向量片段，支持结构/兼容性/一致性校验及临时文件 rename 替换。
 
@@ -357,11 +365,11 @@ Day19 真实实验：本地 Ollama bge-m3，`src/` 101 文件、702 Chunk（1200
 | run(messages, options) | 返回最终文本、完整工作上下文及执行统计 |
 | AgentRunner | 统一 run 接口，由 legacy 与 graph 实现 |
 
-`maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，最后一轮仍可执行工具；若无最终文本则超限退出。
+`maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，默认最后一轮仍可执行工具；若无最终文本则超限退出。可选 `reserveFinalIteration`（默认 false）启用时，最后一个逻辑模型轮次省略 tools/toolChoice，临时收尾 System 指令参与预算但不进入完整历史；拒绝最后一轮的结构化 tool_calls。CLI 默认未开启：真实 DeepSeek v4-pro/flash 收尾出现 DSML 正文泄漏，兼容性待解决；Mock 验证通过不代表最终回答质量通过。
 
 ### GraphAgentRuntime 与公共能力
 
-GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool_calls 路由到 executeTools 或 finalizeSuccess，工具节点结束后按迭代预算回到模型或 finalizeFailure。messages 追加、iterations/toolCalls 累加使用 ReducedValue；response/content 覆盖更新。每次 invoke 独立传入 State、Runtime Context 和 signal，recursionLimit = maxIterations * 2 + 5 并校验安全整数。工具仍串行，最后一轮工具仍执行以兼容 legacy。无 Checkpoint。
+GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool_calls 路由到 executeTools 或 finalizeSuccess，工具节点结束后按迭代预算回到模型或 finalizeFailure。messages 追加、iterations/toolCalls 累加使用 ReducedValue；response/content 覆盖更新。每次 invoke 独立传入 State、Runtime Context 和 signal，recursionLimit = maxIterations * 2 + 5 并校验安全整数。工具仍串行，与 legacy 共享默认旧预算语义及可选最终轮次预留策略，无需修改 Graph 拓扑。无 Checkpoint。
 
 `agent-support.ts` 提供 resolveAgentOptions、completeWithReliability、executeToolCall，两个 Runtime 共享参数归一化、超时/重试、工具协议与取消机制；Graph 特有预算保留在编排层。
 
@@ -377,7 +385,7 @@ CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入
 
 `HeuristicTokenEstimator` 遍历 Unicode 码点：ASCII 权重 0.25，其他码点权重 1，向上取整；完整消息 JSON 序列化后另加 4 Tokens，工具数组整体序列化，空数组成本为 0。估算器通过接口注入。
 
-`ContextManager.prepare(messages, tools?)` 先计算 `inputBudget = contextWindow - reservedOutputTokens - safetyMargin`，再扣除工具定义成本得到 `messageBudget`。保留开头的 system 消息和最后一个 user turn（含完整工具调用链），逆序选择可容纳的连续历史轮次；保护部分超限直接抛异常。返回裁剪消息、输入及消息/工具估算成本、移除轮次数。支持空历史和仅 system；分组不承担完整工具协议校验。
+`ContextManager.prepare(messages, tools?)` 先计算 `inputBudget = contextWindow - reservedOutputTokens - safetyMargin`，再扣除工具定义成本得到 `messageBudget`。保留开头 system 和最后一个 user turn 的消息结构；常态对超长字符串 Tool Message 按 `maxToolOutputLength`（16384 UTF-16 单元）头尾裁剪，提示也计入预算。若当前轮仍超限，从原文按较小的压力预算（`maxToolContentLength` 默认4096）裁剪并重新估算，仍超限则失败；逆序选择可容纳的常态裁剪历史连续后缀。返回 `prunedToolResults`（仅最终保留且实际裁剪的消息数）、估算成本及 `removedTurns`。原始历史不变，未更新对象结构共享；裁剪正文不保证 JSON/代理对完整，不限制工具执行/I/O。支持空历史和仅 system；分组不承担完整工具协议校验。
 
 CLI 创建一个共享实例（327680 / 40960 / 20480；输入预算 266240，因 WebMCP 实验超限由学习者主动扩大十倍），分别注入 AgentRuntime 与 ChatSession。该配置是本地实验预算，尚未核实模型实际容量，不是模型官方容量；输出预留尚未通过 API 强制限制。`send()`、`streamSend()` 各自准备请求消息，`sendWithTools()` 委托 AgentRuntime 每轮准备，不重复裁剪；完整历史只在任务成功后提交。
 
@@ -621,7 +629,7 @@ npx tsc --noEmit
 
 ### 文件工具访问边界
 
-以下仅针对内置文件工具，不适用于第三方 MCP。路径相对于项目根目录，例如 `src/core/agent.ts`；CLI 应从项目根目录启动。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。
+以下仅针对内置文件工具，不适用于第三方 MCP。路径相对于项目根目录，例如 `src/core/agent.ts`；CLI 应从项目根目录启动。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。`read_file` 支持 `startLine`（1-based，默认1）、`limit`（默认200、最大500），返回原始文本的连续行切片、实际 startLine/endLine、totalLines、hasMore；复用 LineMap 保留原换行。仍完整读取受限文件后切片，非流式 I/O。
 
 这是可信本地工作区的基础控制，不是生产级沙箱；仍存在竞态及敏感信息识别不完整等风险。文件内容会进入模型上下文，不应将真实密钥交给工具。
 
@@ -676,6 +684,8 @@ npm run test:coverage
 ```
 
 ### 测试结果
+
+Day 20 学习者本地报告（2026-12-20）：67 文件、2203/2203（1.67s）；Task1 后 2169/2169 且源码 typecheck 无报错输出，最终单独 typecheck 与独立 tests 类型检查待确认。Legacy/Graph 收尾专项合计49/49；真实探索实验同题 6→10→5 轮，最后一次完成，零语义工具调用；DeepSeek 真实最终轮次正文异常仍未解决。AI 未独立执行测试或重测覆盖率；详见 [Day20](docs/learning/day20.md)。
 
 Day 17 学习者本地报告（2026-12-13）：44 文件、1091/1091（1.17s），净增 444；插件专项 290、双 Runtime 激活契约 22/22，真实插件 Playground 8/8；真实 legacy/graph Chrome MCP 动态激活及跨 run 隔离、demo-plugin 启用/禁用 CLI 验证通过。最终 npm run typecheck 无错误。旧 Session Mock 补注册、Subagent 拒绝断言更新后全量通过。AI 未独立运行测试或重测覆盖率。
 
@@ -848,7 +858,8 @@ CLI
 | Day 16：Skills Engineering | 完成，647/647 全量测试、6/6 真实 CLI | [学习日记](docs/learning/day16.md) |
 | Day 17：Plugin & Tool Discovery | 完成，1091/1091 全量、8/8 插件 Playground、真实双 Runtime 与插件启停 | [学习日记](docs/learning/day17.md) |
 | Day 18：RAG Fundamentals | 完成，1304/1304 全量、真实 BGE-M3 小样本 8/8 Top-1 | [学习日记](docs/learning/day18.md) |
-| Day 19：Codebase Retrieval | Task 1–5 完成，真实源码索引与恢复验证；最近全量 2145/2145，最终回归/typecheck 待确认 | [学习日记](docs/learning/day19.md) |
+| Day 19：Codebase Retrieval | Task 1–5 完成，真实源码索引与恢复验证；语义 Tool 仅 experiment | [学习日记](docs/learning/day19.md) |
+| Day 20：Context Engineering | 主体完成，2203/2203；两级裁剪、按行读取、可选最终轮次；DeepSeek 真实兼容性待解决 | [学习日记](docs/learning/day20.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -860,26 +871,26 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 ## 当前局限
 
-- RAG 仍为独立原型，支持 JSON 快照恢复到线性扫描内存索引；快照指纹仅比较调用方提供的模型 ID 与切分配置，不自动核验模型权重版本，未绑定实例的仓库/模型身份。rename 原子替换不保证断电持久性，无 fsync、多进程锁、向量拆批、完整 gitignore、严格文件系统原子快照/安全沙箱或生产工具接入。快照含源码与向量，仅适合可信本地缓存（`.cache/` 已忽略）；评测样本小，Playground 可能影响排序，精确符号仍宜结合 ripgrep。
+- RAG 主线仍为独立原型，语义 Tool 仅 experiment，支持 JSON 快照恢复到线性扫描内存索引；快照指纹仅比较调用方提供的模型 ID 与切分配置，不自动核验模型权重版本，未绑定实例的仓库/模型身份。rename 原子替换不保证断电持久性，无 fsync、多进程锁、向量拆批、完整 gitignore、严格文件系统原子快照/安全沙箱或生产工具接入。快照含源码与向量，仅适合可信本地缓存（`.cache/` 已忽略）；评测样本小，Playground 可能影响排序，精确符号仍宜结合 ripgrep。
 
 - 工具发现仅连续子串匹配，多关键词与跨语言语义检索不足；模型可能误选 search_code 并耗尽迭代预算。待分词/评分、LLM 或 Embedding 检索、停止策略。
-- Plugin 启动时连接并注册全部启用 MCP；尚无懒连接、运行时注册/卸载、tools/list_changed 同步或显式信任审批。路径校验和回滚不是 OS 沙箱或外部事务；激活集合不是授权边界。工具结果仍可能膨胀或暴露敏感 URL 参数，需输出预算、脱敏和日志分级。
+- Plugin 启动时连接并注册全部启用 MCP；尚无懒连接、运行时注册/卸载、tools/list_changed 同步或显式信任审批。路径校验和回滚不是 OS 沙箱或外部事务；激活集合不是授权边界。完整工具结果仍可能膨胀或暴露敏感 URL 参数，模型可见正文已有两级预算，原始执行/存储预算、脱敏和日志分级待补。
 
 - GraphAgentRuntime 已集成真实模型/工具与 CLI；默认仍为 legacy。正式 Runtime 尚无 Checkpoint、HITL 或流式工具调用；Subagent Adapter 已实现并通过 Mock 集成验证，尚未验证真实多 Agent 模型请求；SQLite 持久化与人工审批已在独立 Playground 验证；审批参数绑定与统一任务接口仅设计，尚无多进程互斥、持久化会话版本或工具幂等性保障。节点失败不会回滚外部工具副作用。
 
 - MCP 已支持 Signal 透传和注册状态回滚；协作取消不保证任意第三方工具停止。关闭失败未追踪，正在执行的任务尚无优雅关闭机制；异常退出检测和自动重连待实现。
-- MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/输出预算、可信进程隔离和 SDK 自动分页边界实测待补。
+- MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/执行级输出预算、可信进程隔离和 SDK 自动分页边界实测待补。
 - Skill 路径/类型/大小检查与读取之间仍存在 TOCTOU；尚无并发刷新控制、刷新取消、跨 Registry/Prompt 事务或显式目录信任审批。旧 Tool Message 中已加载的正文不会随刷新撤销；metadata/正文不是权限边界。CLI /skills 空列表目前仅显示数量 0，未单独输出空列表提示。
 
 - Agent Loop 使用非流式模型请求，工具串行执行。
-- 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 尚无按行读取。
+- 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 支持按行切片但仍整读受限文件。
 - 尚未实现 Streaming Function Calling。
 - 自定义 Zod refine 约束不一定能导出至 JSON Schema；当前工厂采用同步解析，尚不支持异步校验。模型对工具权限的理解仍可能有误。
 - 已有基础文件访问控制、单次工具超时与取消，尚无生产级权限沙箱；非协作任务可能在超时后继续运行。
 - 工具错误反馈已实现，Day 7 真实模型已验证路径权限错误后的自主恢复。
 - 会话历史存储于内存中，暂不支持持久化。
 - 当前会话管理以串行请求为前提，尚未实现并发控制。
-- 已有启发式输入预算与滑动窗口；估算不是模型真实 Token 上界，未限制 API 输出长度。Day 10 真机 Review 第 5 轮估算 26105、第 6 轮本地 ContextManager 拒绝（预算 26624），Skill 已加载但完整报告未完成；需要当前轮压缩、工具输出预算、按需读取及探索停止策略。
+- 已有启发式输入预算与滑动窗口；估算不是模型真实 Token 上界，未限制 API 输出长度。Day 10 真机 Review 第 5 轮估算 26105、第 6 轮本地 ContextManager 拒绝（预算 26624），Skill 已加载但完整报告未完成；Day20 已实现两级正文预算和按行读取，原 Review 尚待 Day21 复测；自动重复探索检测、LLM Compaction、ArtifactStore/Offloading、Prompt Cache 测量均未实现。
 - 完整内存历史仍持续增长；消息分组不验证每个 tool_call_id 的协议完整性。
 - 无法回滚已执行工具产生的外部副作用；无幂等性保障、整体 Deadline、Jitter 或 Retry-After 处理；429 尚未区分额度耗尽。
 - 自研可靠性策略仅接入 Agent 工具对话路径；客户端取消不证明远端推理或计费停止，Ctrl+D 等边界未单独实测。
