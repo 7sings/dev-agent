@@ -40,8 +40,34 @@ import type { PluginInfo } from './plugins/manifest';
 
 import { createSearchToolsTool } from './tools/search-tools';
 
+import { realpath } from 'node:fs/promises';
+
+import { createSemanticSearchCodeTool }
+  from './tools/semantic-search-code.js';
+
+import { OpenAIEmbeddingProvider }
+  from './rag/embedding-provider.js';
+
+import { InMemoryVectorStore }
+  from './rag/vector-store.js';
+
+import { IncrementalIndexer }
+  from './rag/incremental-indexer.js';
+
+import { TypeScriptParser }
+  from './rag/typescript-parser.js';
+
+import { loadIndexSnapshot }
+  from './rag/index-persistence.js';
+
+import type { CodeChunk }
+  from './rag/types.js';
+
 const PLUGINS_CONFIG_FILE = 'plugins.json';
 const PLUGINS_DIR = 'plugins';
+
+const ragExperimentEnabled =
+  process.env.RAG_EXPERIMENT === '1';
 
 const INITIAL_ACTIVE_TOOLS = [
   'get_current_time',
@@ -50,6 +76,9 @@ const INITIAL_ACTIVE_TOOLS = [
   'search_code',
   'load_skill',
   'search_tools',
+  ...(ragExperimentEnabled
+    ? ['semantic_search_code']
+    : []),
 ] as const;
 
 const llm = new LLMClient({
@@ -99,6 +128,47 @@ try {
     createLoadSkillTool(skills)
   );
 
+  if (ragExperimentEnabled) {
+    const root = await realpath(resolve('src'));
+
+    const modelId =
+      process.env.RAG_MODEL_ID ?? 'ollama:bge-m3:latest';
+
+    const provider = new OpenAIEmbeddingProvider({
+      apiKey: 'ollama',
+      baseURL: 'http://127.0.0.1:11434/v1',
+      model: 'bge-m3',
+    });
+
+    const store = new InMemoryVectorStore<CodeChunk>();
+
+    const indexer = new IncrementalIndexer(
+      provider,
+      store,
+      new TypeScriptParser(),
+      {
+        chunkSize: 1200,
+        overlap: 100,
+      },
+    );
+
+    const snapshot = await loadIndexSnapshot(
+      resolve('.cache/code-retrieval-demo.json'),
+    );
+
+    indexer.restoreSnapshot(snapshot, root, modelId);
+
+    const result = await indexer.updateRepository(root);
+
+    registry.register(
+      createSemanticSearchCodeTool(provider, store),
+    );
+
+    console.log('[RAG] Semantic search enabled', {
+      ...result,
+    });
+  }
+
   // TODO 1:
   // 创建 HeuristicTokenEstimator 实例
   const tokenEstimator = new HeuristicTokenEstimator();
@@ -147,7 +217,9 @@ try {
 
   const basePrompt = ['你是一个专业的前端研发助手。',
     '你可以通过工具探索、搜索和阅读项目源码。',
-    '分析代码时，优先使用 search_code 定位相关实现，再使用 read_file 按需阅读文件。',
+    ragExperimentEnabled
+      ? '已知函数名、变量名或精确关键词时，优先使用 search_code；只知道功能描述或自然语言意图时，可以使用 semantic_search_code。必要时使用 read_file 验证源码。'
+      : '分析代码时，优先使用 search_code 定位相关实现，再使用 read_file 按需阅读文件。',
     '当不知道项目目录结构时，可以使用 list_directory。',
     '不要凭空猜测代码实现，应基于工具返回的真实内容回答。',
     '引用代码时尽可能提供文件路径和行号。',
