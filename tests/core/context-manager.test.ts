@@ -11,10 +11,12 @@ const A1: Message = { role: 'assistant', content: 'old answer' };
 const U2: Message = { role: 'user', content: 'recent question' };
 const A2: Message = { role: 'assistant', content: 'recent answer' };
 const U3: Message = { role: 'user', content: 'current task' };
-const AC: Message = { role: 'assistant', content: null, tool_calls: [
-    { id: 'c1', type: 'function', function: { name: 'get_current_time', arguments: '{}' } },
-    { id: 'c2', type: 'function', function: { name: 'get_current_time', arguments: '{}' } },
-] };
+const AC: Message = {
+    role: 'assistant', content: null, tool_calls: [
+        { id: 'c1', type: 'function', function: { name: 'get_current_time', arguments: '{}' } },
+        { id: 'c2', type: 'function', function: { name: 'get_current_time', arguments: '{}' } },
+    ]
+};
 const T1: Message = { role: 'tool', tool_call_id: 'c1', content: 'first result' };
 const T2: Message = { role: 'tool', tool_call_id: 'c2', content: 'second result' };
 const history = [S, U1, A1, U2, A2, U3, AC, T1, T2];
@@ -144,6 +146,7 @@ describe('ContextManager.prepare', () => {
             messages: [S, ...history.slice(1 + removed * 2)],
             messageTokens: tokens, toolTokens: 0,
             estimatedInputTokens: tokens, removedTurns: removed,
+            prunedToolResults: 0
         });
         expect(estimator().estimateMessages(result.messages)).toBe(tokens);
         expect(tokens).toBeLessThanOrEqual(budget);
@@ -161,6 +164,7 @@ describe('ContextManager.prepare', () => {
         expect(manager(budget).prepare(input)).toEqual({
             messages: input, messageTokens: tokens, toolTokens: 0,
             estimatedInputTokens: tokens, removedTurns: 0,
+            prunedToolResults: 0
         });
     });
 
@@ -182,6 +186,7 @@ describe('ContextManager.prepare', () => {
             messages: [S, U2, A2, U3, AC, T1, T2],
             messageTokens: 1200, toolTokens: 400,
             estimatedInputTokens: 1600, removedTurns: 1,
+            prunedToolResults: 0
         });
     });
 

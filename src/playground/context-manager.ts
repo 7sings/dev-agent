@@ -452,6 +452,7 @@ for (const test of slidingCases) {
             messageTokens: result.messageTokens,
             removedTurns: result.removedTurns,
             messageCount: result.messages.length,
+            prunedToolResults: result.prunedToolResults
         }
     );
 }
@@ -516,6 +517,7 @@ for (const test of edgeCases) {
         {
             messageTokens: result.messageTokens,
             removedTurns: result.removedTurns,
+            prunedToolResults: result.prunedToolResults
         }
     );
 }
@@ -632,5 +634,6 @@ console.log(
     {
         messageTokens: continuousResult.messageTokens,
         removedTurns: continuousResult.removedTurns,
+        prunedToolResults: continuousResult.prunedToolResults
     }
 );
