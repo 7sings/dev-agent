@@ -12,6 +12,8 @@ import { ToolRegistry } from '../../src/tools/registry.js';
 import { defineTool } from '../../src/tools/define-tool.js';
 import type { Message } from '../../src/types.js';
 
+import { FINALIZATION_PROMPT } from '../../src/core/agent-support.js';
+
 const input: Message[] = [{ role: 'system', content: 'system' }, { role: 'user', content: 'task' }];
 const answer = (content: string | null = 'ok'): ChatCompletionMessage => ({
     role: 'assistant', content, refusal: null,
@@ -269,5 +271,146 @@ describe('GraphAgentRuntime reliability and session integration', () => {
         complete.mockResolvedValueOnce(answer('recovered'));
         await expect(session.sendWithTools('next')).resolves.toBe('recovered');
         expect(session.getHistory()).toHaveLength(before.length + 2);
+    });
+});
+describe('reserved final iteration parity', () => {
+    it.each([false, true])(
+        '两个 Runtime 的收尾行为一致，启用 ContextManager=%s',
+        async useContext => {
+            const run = async (legacy: boolean) => {
+                const context = useContext
+                    ? new ContextManager(estimator, {
+                        contextWindow: 10000,
+                        reservedOutputTokens: 1000,
+                    })
+                    : undefined;
+
+                const {
+                    agent,
+                    complete,
+                    execute,
+                    registry,
+                } = setup(context, legacy);
+
+                const responses = [
+                    calls('a'),
+                    answer('任务完成'),
+                ];
+
+                const requests: Omit<
+                    Parameters<LLMClient['complete']>[0],
+                    'signal'
+                >[] = [];
+
+                complete.mockImplementation(
+                    async ({ signal: _signal, ...request }) => {
+                        const response = responses[requests.length];
+
+                        requests.push(structuredClone(request));
+
+                        if (!response) {
+                            throw new Error('Unexpected model call');
+                        }
+
+                        return response;
+                    },
+                );
+
+                const result = await agent.run(
+                    structuredClone(input),
+                    {
+                        maxIterations: 2,
+                        reserveFinalIteration: true,
+                    },
+                );
+
+                expect(requests).toHaveLength(2);
+
+                // 第一轮正常暴露工具
+                expect(requests[0]?.tools)
+                    .toEqual(registry.getSchemas());
+
+                expect(requests[0]?.toolChoice).toBe('auto');
+
+                // 最后一轮不暴露工具
+                expect(requests[1]?.tools).toBeUndefined();
+                expect(requests[1]?.toolChoice).toBeUndefined();
+
+                expect(requests[1]?.messages[0]).toEqual({
+                    role: 'system',
+                    content: FINALIZATION_PROMPT,
+                });
+
+                // 最后一轮仍能看到之前的工具结果
+                expect(requests[1]?.messages).toContainEqual({
+                    role: 'tool',
+                    tool_call_id: 'call_0',
+                    content: JSON.stringify({
+                        success: true,
+                        data: 'a',
+                    }),
+                });
+
+                // 最终历史不得包含临时收尾提示
+                expect(result.messages).not.toContainEqual({
+                    role: 'system',
+                    content: FINALIZATION_PROMPT,
+                });
+
+                expect(result).toMatchObject({
+                    content: '任务完成',
+                    iterations: 2,
+                    toolCalls: 1,
+                });
+
+                expect(execute).toHaveBeenCalledTimes(1);
+
+                return { result, requests };
+            };
+
+            const graph = await run(false);
+            const legacy = await run(true);
+
+            expect(graph).toEqual(legacy);
+        },
+    );
+
+    it.each([false, true])(
+        '拒绝最终轮次的异常工具调用，legacy=%s',
+        async legacy => {
+            const { agent, complete, execute } =
+                setup(undefined, legacy);
+
+            complete.mockResolvedValue(calls('unexpected'));
+
+            await expect(agent.run(input, {
+                maxIterations: 1,
+                reserveFinalIteration: true,
+            })).rejects.toThrow(
+                'Tool calls are not allowed in final iteration',
+            );
+
+            expect(complete).toHaveBeenCalledTimes(1);
+            expect(execute).not.toHaveBeenCalled();
+        },
+    );
+
+    it('Graph 可以在预留轮次之前提前结束', async () => {
+        const { agent, complete, execute } = setup();
+
+        complete.mockResolvedValueOnce(answer());
+
+        const result = await agent.run(input, {
+            maxIterations: 10,
+            reserveFinalIteration: true,
+        });
+
+        expect(result.iterations).toBe(1);
+        expect(result.toolCalls).toBe(0);
+        expect(execute).not.toHaveBeenCalled();
+        expect(complete).toHaveBeenCalledTimes(1);
+
+        expect(complete.mock.calls[0]?.[0].toolChoice)
+            .toBe('auto');
     });
 });

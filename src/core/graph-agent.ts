@@ -27,6 +27,7 @@ import {
     createActiveToolSet,
     executeToolCall,
     extractDiscoveredToolNames,
+    FINALIZATION_PROMPT,
     resolveAgentOptions,
 } from './agent-support.js';
 
@@ -113,6 +114,8 @@ const AgentState = new StateSchema({
 
     // 当前 Round 实际暴露的工具名称
     roundToolNames: z.array(z.string()).default(() => []),
+
+    reserveFinalIteration: z.boolean().default(false),
 });
 
 type State = typeof AgentState.State;
@@ -205,14 +208,25 @@ export class GraphAgentRuntime implements AgentRunner {
         // TODO 2：
         // 检查 config.signal 是否已取消
         signal?.throwIfAborted();
-
+        const isFinalIteration = state.reserveFinalIteration && state.iterations === state.maxIterations - 1;
         // TODO 3：
         // 输出模型调用轮次
         // [Agent] Iteration N
         console.log(`[Agent] Iteration ${state.iterations + 1}`);
         // TODO 1：根据 state.activeToolNames
         // 获取本轮实际暴露的 Tool Schema
-        const tools = this.registry.getSchemas(state.activeToolNames);
+        const requestMessages: Message[] = isFinalIteration
+            ? [
+                {
+                    role: 'system',
+                    content: FINALIZATION_PROMPT,
+                },
+                ...state.messages,
+            ]
+            : state.messages;
+        const tools = isFinalIteration
+            ? []
+            : this.registry.getSchemas(state.activeToolNames);
         console.log(
             '[Active Tools]',
             tools
@@ -226,7 +240,7 @@ export class GraphAgentRuntime implements AgentRunner {
         // TODO 4：
         // 如果 contextManager 存在，
         // 调用 prepare(state.messages, context.tools)
-        const contextResult = this.contextManager?.prepare(state.messages, tools);
+        const contextResult = this.contextManager?.prepare(requestMessages, tools);
         //
         // 获取 contextResult
 
@@ -254,9 +268,10 @@ export class GraphAgentRuntime implements AgentRunner {
         const assistantMessage = await completeWithReliability(
             this.llm,
             {
-                messages: contextResult?.messages ?? state.messages,
-                tools,
-                toolChoice: 'auto',
+                messages: contextResult?.messages ?? requestMessages,
+                ...(isFinalIteration
+                    ? {}
+                    : { tools, toolChoice: 'auto' as const }),
             },
             {
                 timeoutMs: context.llmTimeoutMs,
@@ -268,6 +283,10 @@ export class GraphAgentRuntime implements AgentRunner {
         // TODO 7：
         // 再次检查取消信号
         signal?.throwIfAborted();
+
+        if (isFinalIteration && assistantMessage.tool_calls?.length) {
+            throw new Error('Tool calls are not allowed in final iteration');
+        }
 
         // TODO 8：
         // 返回 State 增量
@@ -294,6 +313,7 @@ export class GraphAgentRuntime implements AgentRunner {
             llmMaxRetries = 2,
             toolTimeoutMs = 10000,
             signal,
+            reserveFinalIteration = false
         } = resolveAgentOptions(options);
 
 
@@ -334,7 +354,8 @@ export class GraphAgentRuntime implements AgentRunner {
         const result = await this.graph.invoke({
             messages,
             maxIterations,
-            activeToolNames
+            activeToolNames,
+            reserveFinalIteration
         }, {
             context: {
                 llmTimeoutMs,
