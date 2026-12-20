@@ -40,17 +40,21 @@ MCP Server/Client、Skills、RAG、Context Engineering；重点理解如何将�
 | 16 | Skills Engineering | 多目录、用户 Skill、安全校验、动态刷新与上下文同步 | 完成；647/647 全量、6/6 真实 CLI |
 | 17 | Plugin & Tool Discovery | Manifest、配置、生命周期、按需激活与轮次执行校验 | 完成；1091/1091 全量、8/8 真实插件 Playground、双 Runtime 与插件启停 |
 | 18 | RAG Fundamentals | 文档切分、Embedding、相似度、Top-K 与检索契约 | 完成；1304/1304 全量，真实 BGE-M3 小样本检索 8/8 Top-1 |
-| 19 | Codebase Retrieval | 安全文件扫描、AST 切分、增量索引、持久化与真实检索评测 | 主体完成；Task 1–5，真实 src 索引 101 文件/702 Chunk；最近全量 2145/2145，后续 Retriever 专项 47/47，最终回归/typecheck 待确认 |
-| 20 | Context Engineering | 当前轮压缩、工具输出预算、按行读取、重复探索控制 | 待开始；可选语义代码 Tool 小实验（先确认） |
-| 21 | Integrated Practice | 真实代码审查、验证与复盘 | 待开始 |
+| 19 | Codebase Retrieval | 安全文件扫描、AST 切分、增量索引、持久化与真实检索评测 | 主体完成；Task 1–5，101 文件/702 Chunk；Day19 2145/2145 后 Retriever 47/47，Day20 累计回归覆盖；语义 Tool 仅 experiment |
+| 20 | Context Engineering | 当前轮压缩、工具输出预算、按行读取、重复探索控制 | 主体完成：两级裁剪、按行读取、可选最终轮次预留、真实探索实验；2203/2203；DeepSeek 收尾兼容性及硬重复检测待补 |
+| 21 | Integrated Practice | 真实只读代码审查、证据与端到端评测，必要时最小接入语义 Tool | 下一阶段；先确认范围/预算与验收 |
 
 Day 17 后续候选（不调整课程编号）：Day 18 已完成独立 Embedding 工具检索实验；关键词分词与评分、混合检索及正式接入移至后续候选（未实现，不追加到 Day19 核心任务）；Day 20 增加 search_code/search_tools 歧义、无效探索停止、工具结果预算及脱敏；生产阶段评估 MCP 懒连接、运行时注册/卸载、tools/list_changed、信任审批、细粒度授权及日志分级。当前 ActiveToolSet 仅控制可见性及当轮调用，不等同权限白名单。以上为待研究项，不视为已实现。
 
 ### Day19 节奏调整与 Day20 衔接（2026-12-17 至 12-19）
 
-Day19 是多次学习会话的工程里程碑，不要求在一个自然日完成。12 月 17 日完成 Task 1–3 后因认知负荷高先停；12 月 19 日先串讲 RAG 数据流、类型职责与索引概念，再分步完成 Task 4 快照保存/恢复与 Task 5 真实检索。六例文件级语义 Hit@1 3/6、Hit@5 5/6，rg 原问题全部文件命中 2/6、人工关键词 6/6（非同排名口径）。尚未接入 Agent Runtime。
+Day19 是多次学习会话的工程里程碑，不要求在一个自然日完成。12 月 17 日完成 Task 1–3 后因认知负荷高先停；12 月 19 日先串讲 RAG 数据流、类型职责与索引概念，再分步完成 Task 4 快照保存/恢复与 Task 5 真实检索。六例文件级语义 Hit@1 3/6、Hit@5 5/6，rg 原问题全部文件命中 2/6、人工关键词 6/6（非同排名口径）。主线尚未接入 Agent Runtime；学习者将最小只读语义 Tool 实验保留在 experiment 分支，与 ripgrep 并存。
 
-Day20 可选先做一个受限的 `semantic_search_code` 只读 Tool 实验（需学习者确认）：已构建索引复用、Top-K/工具结果预算、Signal、错误反馈，与 ripgrep 精确搜索并行；不自动注入上下文，不增加混合检索或完整生命周期改造。将真实工具结果用于观察当前轮上下文超预算，优先推进安全压缩；Day21 再进行完整真实代码分析/Review 集成验证。
+### Day20 结果与 Day21 衔接（2026-12-20）
+
+完成两级模型可见工具正文预算（常态16384、压力4096 UTF-16）、复用 LineMap 的按行读取（默认200、最多500行）、两个 Runtime 可选预留最终轮次。学习者最终全量 67 文件、2203/2203（1.67s）；最新独立 typecheck 待确认。真实同题观察：6→10→5 轮（第二次耗尽，第三次加强探索提示后完成）；均未选语义工具，单次观察不能归因。DeepSeek 官方 v4-pro/flash 收尾出现 DSML 正文泄漏，禁止执行的运行时契约 Mock 通过，真实最终答案失败；保留可选策略，默认关闭。详见 [Day20](learning/day20.md)。
+
+Day21 按一个真实有界 Review 任务验证已有能力组合：证据质量、工具调用、Token/Usage、延迟、失败及取消，先明确指标和停止条件；是否从 experiment 正式接入最小语义工具需确认，避免直接合并实验分支。独立 Subagent 按需使用。LLM 摘要 Compaction、ArtifactStore/Offloading、Prompt Cache 测量、自动重复探索检测、Provider 最终回答兼容性、混合检索均为后续候选（未实现）；优先依据实际评测结果安排，不自动纳入 Day21。
 
 每日约 3 小时为基准，先定核心目标与停止条件，区分必需、可选与 backlog。一次只推进一个核心任务，减少重复边界测试；扩展需求不得自动加入当天计划。以理解、实际验证和可维护性为目标，而非完成 28 个自然日打卡。
 

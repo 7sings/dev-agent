@@ -11,6 +11,7 @@ import {
     resolveAgentOptions,
     createActiveToolSet,
     extractDiscoveredToolNames,
+    FINALIZATION_PROMPT,
 } from './agent-support.js';
 export interface AgentRunner {
     // TODO:
@@ -35,6 +36,9 @@ export interface AgentOptions {
     toolTimeoutMs?: number;
 
     initialActiveTools?: readonly string[];
+
+    reserveFinalIteration?: boolean;
+
 
 }
 
@@ -81,6 +85,7 @@ export class AgentRuntime implements AgentRunner {
             llmMaxRetries,
             toolTimeoutMs,
             signal: externalSignal,
+            reserveFinalIteration
         } = resolveAgentOptions(options);
 
         externalSignal?.throwIfAborted();
@@ -99,12 +104,15 @@ export class AgentRuntime implements AgentRunner {
 
 
         for (let i = 0; i < maxIterations; i++) {
+            const isFinalIteration =
+                reserveFinalIteration &&
+                i === maxIterations - 1;
             // TODO 1：获取当前激活工具名称
             const names = activeToolSet.list();
 
             // TODO 2：通过 registry.getSchemas(names)
             // 获取本轮实际暴露的 Schema
-            const tools = this.registry.getSchemas(names);
+            const tools = isFinalIteration ? [] : this.registry.getSchemas(names);
 
             // TODO 3：根据实际暴露的 Schema
             // 创建本轮独立的 ReadonlySet<string> 快照
@@ -127,7 +135,16 @@ export class AgentRuntime implements AgentRunner {
             console.log(`[Agent] Iteration ${i + 1}`);
             // 如果存在 contextManager，
             // 调用 prepare(tempMessages, tools)
-            const contextResult = this.contextManager?.prepare(tempMessages, tools);
+            const requestMessages: Message[] = isFinalIteration
+                ? [
+                    {
+                        role: 'system',
+                        content: FINALIZATION_PROMPT,
+                    },
+                    ...tempMessages,
+                ]
+                : tempMessages;
+            const contextResult = this.contextManager?.prepare(requestMessages, tools);
 
             // 输出上下文估算统计
             // estimatedInputTokens、removedTurns
@@ -141,9 +158,11 @@ export class AgentRuntime implements AgentRunner {
             // 获取实际需要发送给 LLM 的消息
             // 如果没有 contextManager，则使用 tempMessages
             const assistantMessage = await completeWithReliability(this.llm, {
-                messages: contextResult?.messages ?? tempMessages,
-                tools,
-                toolChoice: 'auto'
+                messages: contextResult?.messages ?? requestMessages,
+
+                ...(isFinalIteration
+                    ? {}
+                    : { tools, toolChoice: 'auto' as const }),
             }, {
                 timeoutMs: llmTimeoutMs,
                 maxRetries: llmMaxRetries,
@@ -151,9 +170,13 @@ export class AgentRuntime implements AgentRunner {
             });
 
             externalSignal?.throwIfAborted();
-
+            if (isFinalIteration && assistantMessage.tool_calls?.length) {
+                throw new Error('Tool calls are not allowed in final iteration');
+            }
             // TODO 6: 保存完整 assistant message
             tempMessages.push(assistantMessage);
+
+
 
             // TODO 7: 判断是否存在 tool_calls
             // 如果不存在：

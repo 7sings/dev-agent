@@ -7,6 +7,10 @@ import { ToolRegistry } from '../../src/tools/registry.js';
 import { getCurrentTimeTool } from '../../src/tools/get-current-time.js';
 import type { Message } from '../../src/types.js';
 
+import { FINALIZATION_PROMPT } from '../../src/core/agent-support.js';
+import { ContextManager } from '../../src/core/context-manager.js';
+import { HeuristicTokenEstimator } from '../../src/core/token-estimator.js';
+
 // 构造普通文本响应
 function createTextMessage(
     content: string | null
@@ -823,6 +827,137 @@ describe('AgentRuntime', () => {
                     success: false,
                     error: expect.any(String),
                 });
+        });
+    });
+
+    describe('reserved final iteration', () => {
+        it('最后一轮禁用工具并基于已有结果回答', async () => {
+            const complete = vi.spyOn(llm, 'complete')
+                .mockResolvedValueOnce(
+                    createToolCallMessage({
+                        id: 'call_001',
+                        timezone: 'Asia/Shanghai',
+                    }),
+                )
+                .mockResolvedValueOnce(
+                    createTextMessage('任务完成'),
+                );
+
+            const execute = vi.spyOn(registry, 'execute')
+                .mockResolvedValueOnce('17:00:00');
+
+            const before = structuredClone(messages);
+
+            const result = await agent.run(messages, {
+                maxIterations: 2,
+                reserveFinalIteration: true,
+            });
+
+            expect(result.content).toBe('任务完成');
+            expect(result.iterations).toBe(2);
+            expect(result.toolCalls).toBe(1);
+
+            expect(complete).toHaveBeenCalledTimes(2);
+            expect(execute).toHaveBeenCalledTimes(1);
+
+            const finalRequest = complete.mock.calls[1]?.[0];
+
+            expect(finalRequest?.tools).toBeUndefined();
+            expect(finalRequest?.toolChoice).toBeUndefined();
+
+            expect(finalRequest?.messages[0]).toEqual({
+                role: 'system',
+                content: FINALIZATION_PROMPT,
+            });
+
+            expect(result.messages).not.toContainEqual({
+                role: 'system',
+                content: FINALIZATION_PROMPT,
+            });
+
+            expect(messages).toEqual(before);
+        });
+
+        it('最终轮次异常返回工具调用时不执行工具', async () => {
+            const complete = vi.spyOn(llm, 'complete')
+                .mockResolvedValue(
+                    createToolCallMessage({
+                        id: 'call_001',
+                        timezone: 'Asia/Shanghai',
+                    }),
+                );
+
+            const execute = vi.spyOn(registry, 'execute');
+
+            await expect(agent.run(messages, {
+                maxIterations: 1,
+                reserveFinalIteration: true,
+            })).rejects.toThrow(
+                'Tool calls are not allowed in final iteration',
+            );
+
+            expect(complete).toHaveBeenCalledTimes(1);
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        it('收尾指令参与 ContextManager 预算计算', async () => {
+            const contextManager = new ContextManager(
+                new HeuristicTokenEstimator(),
+                {
+                    contextWindow: 10000,
+                    reservedOutputTokens: 1000,
+                },
+            );
+
+            const prepare = vi.spyOn(contextManager, 'prepare');
+
+            const runtime = new AgentRuntime(
+                llm,
+                registry,
+                contextManager,
+            );
+
+            vi.spyOn(llm, 'complete')
+                .mockResolvedValueOnce(
+                    createTextMessage('任务完成'),
+                );
+
+            const result = await runtime.run(messages, {
+                maxIterations: 1,
+                reserveFinalIteration: true,
+            });
+
+            expect(prepare).toHaveBeenCalledWith(
+                [
+                    {
+                        role: 'system',
+                        content: FINALIZATION_PROMPT,
+                    },
+                    ...messages,
+                ],
+                [],
+            );
+
+            expect(result.iterations).toBe(1);
+            expect(result.toolCalls).toBe(0);
+        });
+
+        it('提前完成任务时不强制进入最终轮次', async () => {
+            const complete = vi.spyOn(llm, 'complete')
+                .mockResolvedValueOnce(
+                    createTextMessage('任务完成'),
+                );
+
+            const result = await agent.run(messages, {
+                maxIterations: 10,
+                reserveFinalIteration: true,
+            });
+
+            expect(result.iterations).toBe(1);
+            expect(complete).toHaveBeenCalledTimes(1);
+
+            expect(complete.mock.calls[0]?.[0].toolChoice)
+                .toBe('auto');
         });
     });
 });

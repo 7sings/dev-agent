@@ -33,12 +33,21 @@ import type {
 import type { ToolRegistry } from '../tools/registry.js';
 import type { Message } from '../types.js';
 
+export const FINALIZATION_PROMPT = [
+    '当前是任务的最后一轮，所有工具均已禁用。',
+    '请立即基于现有信息生成面向用户的最终答案。',
+    '禁止请求工具，也不要输出任何模拟工具调用的文本或协议标记。',
+    '如果现有证据不足，请明确说明已经确认的内容及信息局限。',
+].join('\n');
+
 export interface ResolvedAgentOptions {
     maxIterations: number;
     llmTimeoutMs: number;
     llmMaxRetries: number;
     toolTimeoutMs: number;
     signal?: AbortSignal;
+    reserveFinalIteration?: boolean;
+
 }
 
 export function resolveAgentOptions(
@@ -52,7 +61,7 @@ export function resolveAgentOptions(
     // llmMaxRetries = 2
     // toolTimeoutMs = 10000
     // signal
-    const { maxIterations = 10, llmTimeoutMs = 60000, llmMaxRetries = 2, toolTimeoutMs = 10000, signal } = options;
+    const { maxIterations = 10, llmTimeoutMs = 60000, llmMaxRetries = 2, toolTimeoutMs = 10000, signal, reserveFinalIteration = false } = options;
 
     // TODO 2：
     // 使用 isPositiveInteger 校验 maxIterations
@@ -83,6 +92,10 @@ export function resolveAgentOptions(
         throw new Error(`Invalid toolTimeoutMs: ${toolTimeoutMs}`);
     }
 
+    if (typeof reserveFinalIteration !== 'boolean') {
+        throw new TypeError('Invalid param reserveFinalIteration type!');
+    }
+
     // TODO 6：
     // 返回归一化后的配置
     return {
@@ -90,7 +103,8 @@ export function resolveAgentOptions(
         llmMaxRetries,
         llmTimeoutMs,
         toolTimeoutMs,
-        signal
+        signal,
+        reserveFinalIteration
     }
 }
 
