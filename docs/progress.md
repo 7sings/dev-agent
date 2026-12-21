@@ -1,10 +1,20 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-20。Day1–20 主体完成；Day20 主线源码 `8f28b19c`、`c10ccf39` 已核对。学习者最终本地报告 67 文件、2203/2203（1.67s）；Task1 后 2169/2169 且源码 typecheck 无报错输出，最终独立 typecheck、tests 类型检查、覆盖率未确认。AI 未独立执行测试。详见 [Day20 日记](learning/day20.md)、[Day19 日记](learning/day19.md)、[路线](roadmap.md)。
+更新日期：2026-12-21。Day1–21 主体完成。Day21 main 源码 98275332 已核对；学习者最终本地报告 70 文件、2236/2236（1.75s），较 Day20 净增 33 项。最终独立 npm run typecheck、tests 类型检查及覆盖率未确认；AI 未独立执行测试。详见 [Day21 日记](learning/day21.md)、[Day20](learning/day20.md)、[路线](roadmap.md)。
 
 ## 下次会话起点（优先执行）
 
-Day21 Integrated Practice：先读 AGENTS.md、progress、roadmap 和最新相关源码；检查本地 Git 状态并同步 main 文档，确认最终 npm run typecheck。选择一个真实、范围明确的只读代码 Review 任务，先设 30–60 分钟核心目标、验收（正确结论和文件/行号证据、是否完成、工具次数、迭代与估算/实际 Usage、延迟和失败），再运行并复盘。优先使用现有 Skill、工具发现、ripgrep、按行读取、上下文控制；语义代码 Tool 仅在 experiment 分支，应先确认是否从实验分支验证或做最小正式接入，不能默认合并整个分支。Subagent 可选按需。不要同步增加混合检索、自动摘要、ArtifactStore 或完整 Provider 改造；重复探索硬检测及 DeepSeek 收尾兼容性留作生产评测候选。每次一个核心 Task，学习者实现、AI Review；状态不好先停，不以测试数量或完成自然日为目标。
+Day22 Production Engineering / Evaluation（候选首日主题）：先读 AGENTS.md、progress、roadmap、相关最新源码与测试，检查 Git 状态并同步 main 文档，确认最终 typecheck。先做一个核心 Task：为已有真实任务定义稳定的评测样本与可核验验收标准（正确事实/源码证据、完成状态、工具轨迹、轮次、输入估算与实际 Usage、延迟），区分确定性 Mock 与真实 LLM 随机性。同模型/配置/分支/语料重复验证，失败同样保留。具体范围与学习者确认后推进，不提前实现 LoopDetector、Finalizer、混合检索、ArtifactStore 等。每日约3小时为基准，按当日实际状态与时间安排，不因之前偶尔疲劳而提前收尾。
+
+## Day21 已完成与边界
+
+- 真实只读 Review：main 10轮完成，experiment 注册语义 Tool 10轮耗尽，均未调用语义工具。索引一致性同题：默认选择 grep/read 7轮完成（最后输入估算22530），强制先语义检索 10轮耗尽（29037，语义2次）；累计输入估算82123→151832。分支/随机性与完整召回结果未控制，不作因果归因。策略：RAG 找入口，grep 精确定位，read_file 验证；以模型决策为主、Harness 辅助为辅。报告错误（尾空行逻辑行约定、TypeScript 运行时 AST 依赖）提示必须评测事实正确性。语义 Tool 仍仅 experiment。
+- search-tools.ts：trim/lowercase、空白分词去重，名称完全匹配+10，每词名称+3/否则描述+1，过滤零分、全候选降序后 limit，返回名称/描述。20→25专项通过。真实项目元数据任务原算法8轮完成、新算法10轮耗尽；都第4轮发现目标，search_tools 6→3次但新增激活1→8个，噪声/上下文及范围失控仍需评测。未新增语义检索或授权机制。
+- stream-accumulator.ts：每次模型尝试一个累加器；按 choice.index=0 选择候选，按 tool_call.index 聚合 id/name/arguments，累积 content/refusal，检查冲突与结束原因；允许空 choices（含结束后 usage），仅 stop/tool_calls 可 finalize；输出完整 ChatCompletionMessage。15/15。
+- llm.ts：streamComplete() 透传 tools/toolChoice、signal、maxRetries，逐 chunk 消费并通知非空正文增量，最终返回完整 assistant message。7/7。
+- agent-support.ts：有 onTextDelta 时流式，否则原 complete；共用 retry/withTimeout，SDK 禁止自身重试；每次尝试检查 internalSignal，回调前置 hasEmittedText，输出后不重试以免重复/混合文本。6/6。
+- agent-events.ts + AgentOptions.onEvent：model_start/text_delta/model_end（含 iteration，end 含 hasToolCalls）；legacy/graph 共享事件协议，Graph 回调通过 Runtime Context 非持久化 State；工具仍在完整消息后串行执行，Session 成功提交不变。CLI AGENT_STREAM=1 可选开启，默认关闭，逐段正文与模型等待提示、避免最终重复输出。真实 legacy 分片，graph 工具调用+最终答复、Ctrl+C 与 /history、后续问答验证通过（学习者报告）。取消/异常时无成功 model_end，CLI 未单独收尾半行；不改变历史一致性。已清理旧 Graph abort 打印 System Prompt 日志。
+- 未实现：独立 Finalizer、重复调用硬检测、自动语义/混合检索、reasoning/usage/工具参数实时事件、完整多候选/多 Provider 兼容、正式 Evaluation。详见 Day21 日记。
 
 ## Day20 已完成与边界
 
@@ -46,25 +56,25 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 
 ## 当前基础架构
 
-- LLMClient 提供 complete/chat/streamChat；ChatSession 保存完整历史、成功后提交，AgentRunner 统一 legacy/Graph Runtime，CLI 默认 legacy，AGENT_RUNTIME 可切换。Graph Runtime 无正式 Checkpoint。
+- LLMClient 提供 complete/chat/streamChat/streamComplete；ChatSession 保存完整历史、成功后提交，AgentRunner 统一 legacy/Graph Runtime，CLI 默认 legacy，AGENT_RUNTIME 可切换。Graph Runtime 无正式 Checkpoint。
 - 公共 agent-support 与 reliability：模型 retry(withTimeout)，SDK maxRetries=0；工具 withTimeout 不自动重试；全局取消向上传播，普通工具错误反馈模型。默认 maxIterations=10、llmTimeoutMs=60000（CLI 180000）、llmMaxRetries=2、toolTimeoutMs=10000。
-- ContextManager 共享启发式估算器，CLI 实验配置 327680/40960/20480；Day20 已接入两级模型可见工具正文预算及压力裁剪，仍超限时失败；保留可容纳的连续历史后缀。Day10 原 Review 待 Day21 重新验收。
+- ContextManager 共享启发式估算器，CLI 实验配置 327680/40960/20480；Day20 已接入两级模型可见工具正文预算及压力裁剪，仍超限时失败；保留可容纳的连续历史后缀。Day21 已做新的有界 Review，完成情况与事实准确性需分开评估，原 Day10 同口径复测未确认。
 - 内置文件工具使用 SafePath、扩展名及敏感文件名限制，64 KiB 读取限制及按行切片（默认200、最多500行）；ripgrep 字面量搜索、结果截断、子进程输出预算与 Signal。不是生产沙箱。
 - Skills 已支持用户/项目多目录、原子快照、真实路径与文件校验、动态刷新和上下文同步；发现仍读取整个文件，正文不预先注入模型上下文。
 - Day 11/12 Checkpoint、SQLite、Interrupt/HITL 仍为 Playground；Day 12 收尾专项复测无独立记录。Day 13/14 独立子 Agent 上下文、Scoped Registry、Subagent Tool 与父子 Graph Mock 集成已完成；正式 CLI 默认 Subagent、持久化子任务、Global Budget/HITL 未实现。参见对应学习日记。
 
 ## 未完成事项与边界
 
-- Plugin/Discovery：连续子串不支持多关键词/中英文语义，Day18 已在独立实验验证 Embedding，待分词、评分、LLM fallback 或正式接入 Embedding；工具目录规模、辅助模型预算/取消、搜索与代码搜索歧义待验证。MCP 懒连接、运行时安装/注册/卸载、tools/list_changed、细粒度授权及信任审批尚无。当前关闭不撤销 Skill，启动/退出模式；回滚不证明外部进程退出或副作用撤销。敏感 URL 输出脱敏、Graph 重复 System Prompt 日志分级待补。
+- Plugin/Discovery：Day21 已支持多关键词评分；短词噪声、跨语言语义、候选阈值与排序评测待补，Day18 独立 Embedding 实验未正式集成；工具目录规模、辅助模型预算/取消、搜索与代码搜索歧义待验证。MCP 懒连接、运行时安装/注册/卸载、tools/list_changed、细粒度授权及信任审批尚无。当前关闭不撤销 Skill，启动/退出模式；回滚不证明外部进程退出或副作用撤销。敏感 URL 输出脱敏与日志分级待补；主动取消时的旧 Graph System Prompt 调试输出已移除。
 
 - Skills：TOCTOU（realpath/stat/readFile 之间）、并发 discover/refresh、刷新取消、相对根目录及根链接变化的信任策略、显式信任审批、Registry 提交后 Prompt 更新失败的跨模块一致性、任务运行时更新 Prompt、旧历史中已加载 Skill 指令残留、总目录/元数据预算。当前只适合可信本地目录，不是沙箱；/skills 空列表文案与刷新原输出根因待补，不阻塞今日结束。
 
 - MCP：可信第三方版本固定、工具执行级输出预算（模型可见正文已有统一限制）、自动分页边界实测、异常退出检测/重连、关闭失败追踪、运行中调用优雅关闭。严格全有或全无初始化，可选 Server 降级尚未支持。当前关闭逻辑若注销意外抛错，仍需保证 Client 清理；本地注册事务不撤销外部副作用。
 - Context：真实 Tokenizer/Usage 校准、API 输出长度限制、JSON/Unicode 安全裁剪、自动重复探索停止、LLM Compaction、ArtifactStore、Prompt Cache 评测；完整历史持续增长，正文预算不限制工具执行/存储。
-- Runtime：整体 deadline、幂等性、Jitter/Retry-After、会话持久化/并发 CAS、正式 Checkpoint/HITL 与共享预算；普通/流式聊天尚未接入自研可靠性。
-- LangGraph #3553 依赖版本及 Case 08 正式修复核验、调试日志清理；历史覆盖率不是今日覆盖率。
-- 收尾同步：Day19 `b0022db4`、Day20 `8f28b19c` / `c10ccf39` 已推送 main；实验分支保持隔离。文档更新后需 git pull --ff-only，先确认本地 Git 状态。
+- Runtime：整体 deadline、幂等性、Jitter/Retry-After、会话持久化/并发 CAS、正式 Checkpoint/HITL 与共享预算；普通纯文本 chat/streamChat 尚未接入自研可靠性；Agent 的 complete/streamComplete 已共用可靠性策略。
+- LangGraph #3553 依赖版本及 Case 08 正式修复核验；历史覆盖率不是今日覆盖率。
+- 收尾同步：Day19 `b0022db4`、Day20 `8f28b19c` / `c10ccf39`、Day21 `98275332` 已推送 main；实验分支保持隔离。文档更新后需 git pull --ff-only，先确认本地 Git 状态。
 
 ## 新会话提示词
 
-继续 dev-agent，先读 AGENTS.md、docs/progress.md、docs/roadmap.md、相关源码与测试。Day20 主体已完成，2203/2203 本地回归；最终 typecheck 待确认。Day21 Integrated Practice：先确定真实只读 Review 的范围、预算和验收；按需复用已实现能力，语义工具只在 experiment，先确认是否正式集成。最终轮次预留可选且默认关闭，DeepSeek DSML 兼容性未解决；不要强行追加 backlog。学习者实现核心，AI 解释/Review/辅助测试，按精力调整。
+继续 dev-agent，先读 AGENTS.md、docs/progress.md、docs/roadmap.md、相关源码与测试。Day21 主体完成，70 文件、2236/2236 本地回归；最终 typecheck 待确认。已接入多关键词发现、双 Runtime 可选流式工具对话（AGENT_STREAM=1）。Day22 Evaluation 起步，先确认一个核心 Task、范围、验收和预算；按真实事实与工具轨迹设计可复测样本，不先添加功能或扩大权限。语义工具仍仅 experiment，最终轮次预留默认关闭，DeepSeek DSML 未解决。学习者实现核心，AI 解释/Review/辅助测试，按当日实际状态推进。
