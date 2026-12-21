@@ -39,6 +39,7 @@ import { loadPluginConfig } from './plugins/config';
 import type { PluginInfo } from './plugins/manifest';
 
 import { createSearchToolsTool } from './tools/search-tools';
+import type { AgentEventHandler } from './core/agent-events';
 
 const PLUGINS_CONFIG_FILE = 'plugins.json';
 const PLUGINS_DIR = 'plugins';
@@ -112,6 +113,8 @@ try {
   })
 
   const runtimeMode = process.env.AGENT_RUNTIME ?? 'legacy';
+
+  const streamingEnabled = process.env.AGENT_STREAM === '1';
 
   // TODO 1：
   // 校验 runtimeMode
@@ -258,6 +261,34 @@ try {
           } case '':
             continue;
           default:
+            let hasPrintedText = false;
+            let lineOpen = false;
+
+            const onEvent: AgentEventHandler = event => {
+              switch (event.type) {
+                case 'model_start':
+                  hasPrintedText = false;
+                  console.log('[Model] Generating...');
+                  break;
+
+                case 'text_delta':
+                  if (!hasPrintedText) {
+                    stdout.write('助手: ');
+                    hasPrintedText = true;
+                    lineOpen = true;
+                  }
+
+                  stdout.write(event.delta);
+                  break;
+
+                case 'model_end':
+                  if (lineOpen) {
+                    stdout.write('\n');
+                    lineOpen = false;
+                  }
+                  break;
+              }
+            };
             try {
               currentController = new AbortController();
 
@@ -265,13 +296,11 @@ try {
                 signal: currentController.signal,
                 llmTimeoutMs: 180_000,
                 initialActiveTools: INITIAL_ACTIVE_TOOLS,
+                onEvent: streamingEnabled ? onEvent : undefined,
               });
-              stdout.write(`助手: ${res}`);
-
-              // for await (const chunk of iterator) {
-              //   stdout.write(chunk);
-              // }
-              stdout.write('\n');
+              if (!hasPrintedText) {
+                stdout.write(`助手: ${res}\n`);
+              }
             } catch (error) {
               if (currentController?.signal.aborted) {
                 console.log('[Agent] Task cancelled');

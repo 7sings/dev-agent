@@ -13,6 +13,7 @@ import {
     extractDiscoveredToolNames,
     FINALIZATION_PROMPT,
 } from './agent-support.js';
+import type { AgentEventHandler } from './agent-events.js';
 export interface AgentRunner {
     // TODO:
     // 定义 run 方法
@@ -38,6 +39,8 @@ export interface AgentOptions {
     initialActiveTools?: readonly string[];
 
     reserveFinalIteration?: boolean;
+
+    onEvent?: AgentEventHandler;
 
 
 }
@@ -87,6 +90,7 @@ export class AgentRuntime implements AgentRunner {
             signal: externalSignal,
             reserveFinalIteration
         } = resolveAgentOptions(options);
+        const { onEvent } = options;
 
         externalSignal?.throwIfAborted();
 
@@ -152,7 +156,12 @@ export class AgentRuntime implements AgentRunner {
                 console.log(`[Context] Estimated input: ${contextResult.estimatedInputTokens}, removed turns: ${contextResult.removedTurns}`)
 
             }
+            const iteration = i + 1;
 
+            onEvent?.({
+                type: 'model_start',
+                iteration,
+            });
 
             // TODO 2:
             // 获取实际需要发送给 LLM 的消息
@@ -163,10 +172,18 @@ export class AgentRuntime implements AgentRunner {
                 ...(isFinalIteration
                     ? {}
                     : { tools, toolChoice: 'auto' as const }),
+
             }, {
                 timeoutMs: llmTimeoutMs,
                 maxRetries: llmMaxRetries,
-                signal: externalSignal
+                signal: externalSignal,
+                onTextDelta: onEvent
+                    ? delta => onEvent({
+                        type: 'text_delta',
+                        iteration,
+                        delta,
+                    })
+                    : undefined,
             });
 
             externalSignal?.throwIfAborted();
@@ -176,7 +193,11 @@ export class AgentRuntime implements AgentRunner {
             // TODO 6: 保存完整 assistant message
             tempMessages.push(assistantMessage);
 
-
+            onEvent?.({
+                type: 'model_end',
+                iteration,
+                hasToolCalls: Boolean(assistantMessage.tool_calls?.length),
+            });
 
             // TODO 7: 判断是否存在 tool_calls
             // 如果不存在：

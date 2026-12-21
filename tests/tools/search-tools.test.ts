@@ -210,4 +210,88 @@ describe('searchTools', () => {
             },
         ]);
     });
+
+    it('支持多个关键词及部分命中', () => {
+        registry.register(
+            createTool(
+                'mcp_project-info_get_project_info',
+                'Get package.json information for dev-agent'
+            )
+        );
+
+        expect(
+            searchTools(registry, '  PACKAGE.JSON   dependencies npm scripts  ')
+        ).toEqual([
+            {
+                name: 'mcp_project-info_get_project_info',
+                description: 'Get package.json information for dev-agent',
+            },
+        ]);
+    });
+
+    it('按相关性排序后再应用 limit', () => {
+        const local = new ToolRegistry();
+
+        local.registerBatch([
+            createTool('custom_action', 'Click an element'),
+            createTool('browser_snapshot', 'Capture page snapshot'),
+            createTool('browser_click', 'Click an element'),
+        ]);
+
+        expect(
+            searchTools(local, 'browser click', 2).map(item => item.name)
+        ).toEqual([
+            'browser_click',
+            'browser_snapshot',
+        ]);
+    });
+
+    it('完整工具名匹配优先于部分匹配', () => {
+        const local = new ToolRegistry();
+
+        local.registerBatch([
+            createTool('read_file_extended'),
+            createTool('read_file'),
+        ]);
+
+        expect(
+            searchTools(local, 'read_file', 1).map(item => item.name)
+        ).toEqual(['read_file']);
+    });
+
+    it('重复关键词不影响排序', () => {
+        const local = new ToolRegistry();
+
+        local.registerBatch([
+            createTool('cache_tool', 'Read cached data'),
+            createTool('read_tool'),
+        ]);
+
+        const result = searchTools(local, 'read read read cache');
+
+        expect(result).toEqual(
+            searchTools(local, 'read cache')
+        );
+
+        expect(result.map(item => item.name)).toEqual([
+            'cache_tool',
+            'read_tool',
+        ]);
+    });
+
+    it('同一关键词不重复计分且同分保持注册顺序', () => {
+        const local = new ToolRegistry();
+
+        local.registerBatch([
+            createTool('read_first'),
+            createTool('read_second', 'Read data'),
+        ]);
+
+        expect(
+            searchTools(local, 'read').map(item => item.name)
+        ).toEqual([
+            'read_first',
+            'read_second',
+        ]);
+    });
 });

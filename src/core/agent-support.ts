@@ -151,62 +151,62 @@ export async function completeWithReliability(
         timeoutMs: number;
         maxRetries: number;
         signal?: AbortSignal;
+        onTextDelta?: (delta: string) => void;
     },
 ): Promise<ChatCompletionMessage> {
     const {
         timeoutMs,
         maxRetries,
         signal: externalSignal,
+        onTextDelta,
     } = config;
 
-    // TODO 1：
-    // 调用 retry()
+    let hasEmittedText = false;
 
-    // TODO 2：
-    // retry 的任务函数内部调用 withTimeout()
-
-    // TODO 3：
-    // withTimeout 的任务函数接收 internalSignal
-    //
-    // 调用 llm.complete({
-    //     ...options,
-    //     signal: internalSignal,
-    //     maxRetries: 0,
-    // })
-
-
-
-    // TODO 4：
-    // withTimeout 配置：
-    // timeoutMs
-    // signal: externalSignal
-
-    // TODO 5：
-    // retry 配置：
-    // maxRetries
-    // initialDelayMs: 500
-    // maxDelayMs: 5000
-    // signal: externalSignal
-    // shouldRetry: shouldRetryLLMError
-
-    // TODO 6：
-    // 返回执行结果
-    return retry(() => withTimeout(internalSignal => {
-        return llm.complete({
+    return retry(() => withTimeout(async internalSignal => {
+        const requestOptions = {
             ...options,
             signal: internalSignal,
-            maxRetries: 0
-        })
+            maxRetries: 0,
+        };
+
+        // TODO 1:
+        // 如果不存在 onTextDelta，保持原来的非流式调用
+        if (!onTextDelta) {
+            return await llm.complete(requestOptions)
+        }
+        // TODO 2:
+        // 否则使用 llm.streamComplete()
+        return await llm.streamComplete({
+            ...requestOptions,
+            onTextDelta: (delta: string) => {
+                internalSignal.throwIfAborted();
+                if (delta.length > 0) {
+                    hasEmittedText = true;
+                    onTextDelta(delta);
+                }
+            }
+        });
+        // TODO 3:
+        // 包装 onTextDelta 回调：
+        // 检查 internalSignal 是否已取消
+        // 忽略空字符串
+        // 更新 hasEmittedText
+        // 调用上层回调
+
     }, {
         timeoutMs,
-        signal: externalSignal
+        signal: externalSignal,
     }), {
         maxRetries,
         initialDelayMs: 500,
         maxDelayMs: 5000,
         signal: externalSignal,
-        shouldRetry: shouldRetryLLMError,
-    })
+        shouldRetry: error =>
+            !hasEmittedText && shouldRetryLLMError(error)
+        // TODO 4:
+        // 尚未产生可见正文时，才允许按原策略重试
+    });
 }
 
 export type ToolMessage = Extract<

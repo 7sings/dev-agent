@@ -49,11 +49,15 @@ import type { LLMClient } from './llm.js';
 import type { ToolRegistry } from '../tools/registry.js';
 import type { ContextManager } from './context-manager.js';
 import { ActiveToolSet } from '../tools/active-tool-set.js';
+import type { AgentEventHandler } from './agent-events.js';
 
 const RuntimeContextSchema = z.object({
     llmTimeoutMs: z.number().int().positive(),
     llmMaxRetries: z.number().int().nonnegative(),
     toolTimeoutMs: z.number().int().positive(),
+    onEvent: z.custom<AgentEventHandler>(
+        value => typeof value === 'function'
+    ).optional(),
 
 });
 
@@ -197,14 +201,6 @@ export class GraphAgentRuntime implements AgentRunner {
             throw new Error('Missing runtime context');
         }
 
-        signal?.addEventListener('abort', () => {
-            console.log(
-                '[DEBUG] Graph node aborted:',
-                state.messages[0]?.content,
-                signal.reason
-            );
-        }, { once: true });
-
         // TODO 2：
         // 检查 config.signal 是否已取消
         signal?.throwIfAborted();
@@ -255,6 +251,13 @@ export class GraphAgentRuntime implements AgentRunner {
             );
         }
 
+        const { onEvent } = context;
+        const iteration = state.iterations + 1;
+        onEvent?.({
+            type: 'model_start',
+            iteration,
+        });
+
         // TODO 6：
         // 调用 this.llm.complete()
         //
@@ -277,13 +280,24 @@ export class GraphAgentRuntime implements AgentRunner {
                 timeoutMs: context.llmTimeoutMs,
                 maxRetries: context.llmMaxRetries,
                 signal,
+                onTextDelta: onEvent
+                    ? delta => onEvent({
+                        type: 'text_delta',
+                        iteration,
+                        delta,
+                    })
+                    : undefined,
             }
         );
 
         // TODO 7：
         // 再次检查取消信号
         signal?.throwIfAborted();
-
+        onEvent?.({
+            type: 'model_end',
+            iteration,
+            hasToolCalls: Boolean(assistantMessage.tool_calls?.length),
+        });
         if (isFinalIteration && assistantMessage.tool_calls?.length) {
             throw new Error('Tool calls are not allowed in final iteration');
         }
@@ -361,6 +375,7 @@ export class GraphAgentRuntime implements AgentRunner {
                 llmTimeoutMs,
                 llmMaxRetries,
                 toolTimeoutMs,
+                onEvent: options.onEvent,
             },
             signal,
             recursionLimit,

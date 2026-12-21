@@ -7,6 +7,7 @@ import type {
   ChatCompletionTool,
   ChatCompletionToolChoiceOption,
 } from 'openai/resources/chat/completions';
+import { StreamAccumulator } from './stream-accumulator.js';
 
 export interface ChatOptions {
   messages: Message[];
@@ -18,6 +19,10 @@ export interface ChatOptions {
 
   /** SDK 自身的重试次数 */
   maxRetries?: number;
+}
+
+export interface StreamingChatOptions extends ChatOptions {
+  onTextDelta?: (delta: string) => void;
 }
 
 export class LLMClient {
@@ -94,5 +99,55 @@ export class LLMClient {
       throw new Error('No response from LLM');
     }
     return content;
+  }
+
+  async streamComplete(
+    options: StreamingChatOptions
+  ): Promise<ChatCompletionMessage> {
+    // TODO 1:
+    // 解构 messages、tools、toolChoice、
+    // signal、maxRetries、onTextDelta
+    const { messages, toolChoice, tools, signal, maxRetries, onTextDelta } = options;
+    // TODO 2:
+    // 检查取消状态
+    signal?.throwIfAborted();
+
+    // TODO 3:
+    // 使用 SDK 创建 stream: true 的请求
+    // 传递完整的 tools 和 tool_choice
+    // 保留 signal 和 maxRetries
+    const stream = await this.client.chat.completions.create({
+      model: this.model,
+      messages,
+      stream: true,
+      tool_choice: toolChoice,
+      tools
+    }, {
+      signal,
+      maxRetries,
+    });
+    // TODO 4:
+    // 创建 StreamAccumulator 实例
+    const accumulator = new StreamAccumulator();
+    // TODO 5:
+    // for await 遍历 stream
+    // 检查取消状态
+    // 调用 accumulator.append(chunk)
+    // 非空正文增量通过 onTextDelta 通知调用方
+    for await (const chunk of stream) {
+      signal?.throwIfAborted();
+      const delta = accumulator.append(chunk);
+      if (delta.length > 0) {
+        onTextDelta?.(delta);
+      }
+
+    }
+
+    // TODO 6:
+    // 流消费结束后再次检查取消状态
+    signal?.throwIfAborted();
+    // TODO 7:
+    // 返回 accumulator.finalize()
+    return accumulator.finalize();
   }
 }
