@@ -4,7 +4,15 @@
 
 ## 下次会话起点（优先执行）
 
-Day22 Production Engineering / Evaluation（候选首日主题）：先读 AGENTS.md、progress、roadmap、相关最新源码与测试，检查 Git 状态并同步 main 文档，确认最终 typecheck。先做一个核心 Task：为已有真实任务定义稳定的评测样本与可核验验收标准（正确事实/源码证据、完成状态、工具轨迹、轮次、输入估算与实际 Usage、延迟），区分确定性 Mock 与真实 LLM 随机性。同模型/配置/分支/语料重复验证，失败同样保留。具体范围与学习者确认后推进，不提前实现 LoopDetector、Finalizer、混合检索、ArtifactStore 等。每日约3小时为基准，按当日实际状态与时间安排，不因之前偶尔疲劳而提前收尾。
+Day22 Production Engineering & Coding Agent / Evaluation（第四周首个主题）：先读 AGENTS.md、progress、roadmap、相关最新源码与测试，检查 Git 状态并同步 main 文档，确认最终 typecheck。先做一个核心 Task：为已有真实任务定义稳定的评测样本与可核验验收标准（正确事实/源码证据、完成状态、工具轨迹、轮次、输入估算与实际 Usage、延迟），区分确定性 Mock 与真实 LLM 随机性。同模型/配置/分支/语料重复验证，失败同样保留。首个实际工程目标是建立 Legacy → Graph 迁移信心：评测两者行为契约、完成率与事实准确性，再考虑 Day23 迁移。具体范围与学习者确认后推进；本日不删除 Runtime、不新增写入能力，不提前实现 LoopDetector、Finalizer、混合检索、ArtifactStore 等。每日约3小时为基准，按当日实际状态与时间安排，不因之前偶尔疲劳而提前收尾。
+
+## 第四周计划调整（2026-12-21 晚间确认）
+
+- 路线：Day22 Evaluation → Day23 Runtime Migration → Day24 File Mutation & Security → Day25 HITL/Checkpoint → Day26 Subagent Review → Day27 Observability & Reliability → Day28 Integrated Practice。具体目标与验收详见 [roadmap](roadmap.md)，均为计划、非已实现功能；按实际精力和评测调整，不要求一个自然日完成一阶段。
+- 长期停止维护两套功能相同的 Runtime。先验证 Graph 行为与真实任务表现，再设默认、退役 Legacy；保留 AgentRunner 抽象。当前 CLI 仍按实际源码默认 legacy，不提前迁移。
+- 从只读升级为受控写入，先做隔离 artifacts/ 下新建文档、拒绝覆盖；逐步支持编辑/覆盖。正式 HITL 前仅明确授权的隔离测试或 Mock/预览，不默认开放真实写入。审批绑定路径、内容、版本（hash），拒绝/取消/文件变化不得提交，AI Reviewer 不替代人工权限；外部副作用不因 Session 失败自动回滚。Checkpoint/HITL 在 Playground 已学习，正式运行时接入待 Day25。
+- Day21 晚间新增真实样本：上手指南（Legacy，学习者将本地 maxIterations 改为18），10轮、48次工具调用（31 read_file、10 list_directory、2 search_tools、5 MCP）；发现后活跃工具6→16，5个无关 Chrome 工具未执行；未加载 Skill，任务完成。最后输入估算38363、累计176474，removedTurns=0。未提供实际 Usage、耗时、完整工具结果；Graph 同题仅学习者定性“差别不大”，未提供统计，不能认定等价。18轮配置是否已推送待核实。Day22 可从该任务与插件自检开始，区分可核验事实、执行轨迹与主观报告质量。
+- 保留在 backlog：RAG 正式接入/混合检索、Artifact Offloading、Compaction、Provider 兼容、Thinking 显示、Web UI、Shell 执行等；不自动扩大第四周核心范围。
 
 ## Day21 已完成与边界
 
@@ -77,4 +85,4 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 
 ## 新会话提示词
 
-继续 dev-agent，先读 AGENTS.md、docs/progress.md、docs/roadmap.md、相关源码与测试。Day21 主体完成，70 文件、2236/2236 本地回归；最终 typecheck 待确认。已接入多关键词发现、双 Runtime 可选流式工具对话（AGENT_STREAM=1）。Day22 Evaluation 起步，先确认一个核心 Task、范围、验收和预算；按真实事实与工具轨迹设计可复测样本，不先添加功能或扩大权限。语义工具仍仅 experiment，最终轮次预留默认关闭，DeepSeek DSML 未解决。学习者实现核心，AI 解释/Review/辅助测试，按当日实际状态推进。
+继续 dev-agent，先读 AGENTS.md、docs/progress.md、docs/roadmap.md、相关源码与测试。Day21 主体完成，70 文件、2236/2236 本地回归；最终 typecheck 待确认。已接入多关键词发现、双 Runtime 可选流式工具对话（AGENT_STREAM=1）。Day22 Evaluation 起步（目标为后续 Graph 迁移提供可验证证据），先确认一个核心 Task、范围、验收和预算；按真实事实与工具轨迹设计可复测样本，不先添加功能、删除 Legacy 或扩大权限。第四周后续按 roadmap 逐步推进受控文件写入、HITL 与独立 Review，均尚未完成。语义工具仍仅 experiment，最终轮次预留默认关闭，DeepSeek DSML 未解决。学习者实现核心，AI 解释/Review/辅助测试，按当日实际状态推进。
