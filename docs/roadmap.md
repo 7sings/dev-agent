@@ -62,11 +62,30 @@ Day21 按一个真实有界 Review 任务验证已有能力组合：证据质量
 
 每日约 3 小时为基准，先定核心目标与停止条件，区分必需、可选与 backlog。一次只推进一个核心任务，减少重复边界测试；扩展需求不得自动加入当天计划。以理解、实际验证和可维护性为目标，而非完成 28 个自然日打卡。
 
-## 第四周：Production Engineering（Day 22–28）
+## 第四周：Production Engineering & Coding Agent（Day 22–28）
 
-Evaluation、Tracing、可观测性、成本与 Token 管理、并发、可靠性、部署及最终项目整合。
+目标：从只读研发助手升级为可评测、具备受控文件写入、人工审批与独立 Review 的研发 Agent。Day1–21 的学习成果保持不变，第四周以真实交付任务驱动技术取舍，不以功能数量或自然日截止时间为目标。
 
-Day22 候选核心主题：Evaluation。先以 Day21 真实任务建立可复测样本、事实与证据判定标准、工具轨迹和成本/延迟记录；区分 Mock 契约与真实模型评测，统一配置并重复采样。先与学习者确认范围，再进行实现；Day23–28 具体逐日安排待定，不自动扩展为所有 backlog。
+| 天数 | 主题 | 核心实践与验收 | 状态 |
+|---|---|---|---|
+| 22 | Evaluation | 构建固定任务样本、事实/证据标准，记录完成率、工具轨迹、估算/实际 Usage、延迟；以双 Runtime 行为契约与真实任务对照作为首个评测目标 | 待开始 |
+| 23 | Runtime Migration | 根据评测结果将 Graph 逐步设为默认，保留 AgentRunner 抽象；功能与失败/取消契约通过后再退役 Legacy，Git 历史保留其学习实现 | 计划，迁移受验收结果约束 |
+| 24 | File Mutation & Security | 最小受控 create_file，优先可信 artifacts/ 下创建 Markdown 且拒绝覆盖；写入参数、路径、权限、字节预算、预览与原子提交；再按需求考虑 write_file / edit_file | 计划 |
+| 25 | Human-in-the-loop | 将 Day11/12 Checkpoint、Interrupt/Resume 与审批正式接入 Graph；拒绝、取消、修改方案、恢复及审批后文件变化等失败路径，审批绑定具体操作与内容 | 计划 |
+| 26 | Subagent Collaboration | 复用 Day13/14 子 Agent，以独立只读 Reviewer 审查修改，基于实际文件与测试结果验证；AI Review 不替代用户授权 | 计划 |
+| 27 | Observability & Reliability | 利用 AgentEvent 扩展工具开始/结束、耗时、实际 Usage、成本与 Trace；按 Day22 数据决定是否加入重复探索硬检测及停止策略 | 计划 |
+| 28 | Integrated Practice | 选择一个有界需求，完成理解→探索→方案→审批→修改→Review→验证交付；部署、文档与最终复盘 | 计划 |
+
+### 迁移与写入边界
+
+- 双 Runtime 已完成底层手写、框架接入与对照学习使命；长期以 Graph 为主，不因接入框架而直接认定行为等价。不在 Day22 未完成评测前删除 Legacy。保留 AgentRunner 与 Session 的依赖隔离；真实模型评测不能替代确定性契约测试。
+- 写入从最小创建开始，明确可信工作区、允许路径、文件类型、禁止覆盖、链接/竞态、资源预算与取消边界。Day24 尚未接入正式 HITL 时，仅在明确的人为授权和隔离测试工作区中验证，或使用 Mock/预览；不默认授予真实工作区修改能力。Day25 验证审批后才提交，审批不可被 Skill、模型输出或 AI Reviewer 代替。外部副作用不因 Session 失败自动回滚，文件变化后应失效并重新审批。
+- /save 等保存既有完整回答的确定性操作可作为轻量候选，无需模型重复生成；不自动添加 apply_patch、delete_file 或 Shell 执行。
+- Day21 晚间真实上手指南：Legacy 本地 maxIterations=18，实际10轮、48次工具调用（read_file 31、list_directory 10、search_tools 2、MCP 5），起始6工具→16工具，其中5个无关 Chrome 工具被激活，最终输入估算38363、累计176474，任务完成。仅日志可见调用，未记录真实 Usage/耗时或所有工具返回；Graph 对照学习者感觉差别不大，未提供具体指标，不作为等价结论。maxIterations=18 为学习者本地配置，是否推送尚未确认。该任务可用作 Day22 首个真实样本。
+
+### 后续候选（不自动纳入 Day22–28 核心任务）
+
+正式语义代码检索与混合检索、Artifact Offloading、LLM Compaction、Prompt Cache、Provider 协议适配与 DSML 收尾兼容性、Thinking 展示、Web UI、Shell 命令执行、完整 apply_patch/delete_file、MCP 懒连接与权限增强、并发及部署扩展。先根据评测与实际风险决定是否推进。每日只推进一个明确 Task；课程编号允许跨自然日，不能以压缩验收或追赶进度换取“完成”。
 
 ## 实践原则
 
