@@ -1,0 +1,14 @@
+{
+    "mcpServers": {
+        "project-info": {
+            "command": "npx",
+            "args": [
+                "tsx",
+                "src/mcp/project-server.ts"
+            ],
+            "allowedTools": [
+                "get_project_info"
+            ]
+        }
+    }
+}

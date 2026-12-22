@@ -28,3 +28,6 @@ checkpoints.sqlite-shm
 hitl-checkpoints.sqlite
 hitl-checkpoints.sqlite-wal
 hitl-checkpoints.sqlite-shm
+
+# Local evaluation reports
+/evaluation-results/
