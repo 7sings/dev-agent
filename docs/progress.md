@@ -1,17 +1,26 @@
 # 当前学习状态（交接快照）
 
-更新日期：2026-12-21。Day1–21 主体完成。Day21 main 源码 98275332 已核对；学习者最终本地报告 70 文件、2236/2236（1.75s），较 Day20 净增 33 项。最终独立 npm run typecheck、tests 类型检查及覆盖率未确认；AI 未独立执行测试。详见 [Day21 日记](learning/day21.md)、[Day20](learning/day20.md)、[路线](roadmap.md)。
+更新日期：2026-12-22。Day1–22 主体完成。Day22 main 源码 72a8bda9 已核对；学习者分次报告新增评测专项 62/62（5 文件），最后一次真实双 Runtime 评测各 4/4、16/16 Check，通过并成功保存两份 JSON。最终全量预计 75 文件、2298 项，尚未收到实际全量及独立 typecheck、tests 类型检查、覆盖率输出；AI 未独立执行测试。详见 [Day22 日记](learning/day22.md)、[Day21](learning/day21.md)、[路线](roadmap.md)。
 
 ## 下次会话起点（优先执行）
 
-Day22 Production Engineering & Coding Agent / Evaluation（第四周首个主题）：先读 AGENTS.md、progress、roadmap、相关最新源码与测试，检查 Git 状态并同步 main 文档，确认最终 typecheck。先做一个核心 Task：为已有真实任务定义稳定的评测样本与可核验验收标准（正确事实/源码证据、完成状态、工具轨迹、轮次、输入估算与实际 Usage、延迟），区分确定性 Mock 与真实 LLM 随机性。同模型/配置/分支/语料重复验证，失败同样保留。首个实际工程目标是建立 Legacy → Graph 迁移信心：评测两者行为契约、完成率与事实准确性，再考虑 Day23 迁移。具体范围与学习者确认后推进；本日不删除 Runtime、不新增写入能力，不提前实现 LoopDetector、Finalizer、混合检索、ArtifactStore 等。每日约3小时为基准，按当日实际状态与时间安排，不因之前偶尔疲劳而提前收尾。
+Day23 Runtime Migration：先读 AGENTS.md、progress、roadmap、Day22 相关最新源码与测试，确认 Git 状态并同步 main，先补核对最终全量及 typecheck。以已有 AgentRunner 契约为界，检查 AgentRuntime / GraphAgentRuntime、Session、CLI、agent-support、Subagent 与有关测试/Playground 引用。第一核心 Task 先确定迁移验收矩阵，再验证两种 Runtime 的确定性契约：普通回答、多轮工具、发现与当轮权限、上下文、流式事件、取消/超时/重试、迭代耗尽/最终轮及历史提交；真实 day22-v3 同配置重复对照作为辅助证据（不因 4/4 就认定等价）。通过后才考虑 Graph 默认与退役 Legacy，保留 AgentRunner 抽象；先清点依赖、制定分步迁移和回归方案，不提前删除。Day24 写入、Day25 HITL 不提前接入；Judge、分类/加权评测、硬门槛、实际 Usage 与更大数据集按风险后续补。按当日实际状态、明确单 Task 推进；结束当天不追加功能。
+
+## Day22 已完成与边界
+
+- types/evaluator/checks：同步 CheckVerdict 可判通过或失败原因，EvaluationCase 组合不可变输入与规则；完成结果保留 AgentResult、检查明细；所有 Check 执行，score=通过数/总数，全通过才判 Case 通过；空规则拒绝，Evaluator 异常向上。requireContent 为字面包含；requireToolCall 为调用意图；requireSuccessfulToolCall 按当前 assistant 批次关联目标 call ID，合法 JSON 必须 success===true 且有 data（允许假值），忽略非法 JSON。requireToolSequence 创建时复制字符串数组并拒绝空值，每次独立索引按调用意图匹配子序列，允许非目标工具插入，失败报告缺失项。不能证明匹配序列本身全部成功、参数正确或因果依赖。
+- runner/report：逐 Case 深拷贝 messages，performance.now 仅计 Agent 执行；普通 Agent 异常为 execution_error，取消优先直接传播；Evaluator 在 catch 外。串行 Suite 普通失败继续，取消或评测自身异常中止；不持久化中止时部分结果。Summary 全部样本分母（执行异常计零分），空集平均值 null，不提前舍入。createEvaluationReport 深拷贝 metadata/runs（可变数组）后统计。
+- persistence：调用方决定路径，JSON.stringify(...,null,2)、resolve/dirname、mkdir recursive、writeFile wx UTF-8，已有文件拒绝覆盖；并发同路径最多一成功，非原子完整写入。报告含完整返回与消息，可能含敏感数据，仅本地可信用途，/evaluation-results/ 已 gitignore；不保存 API Key 配置。
+- scripts/evaluate-agent.ts：独立于 Session/CLI，project-info MCP 专用配置、demo-plugin、项目 Skills、六个初始工具，未连接 Chrome/第三方 filesystem 或用户 Skills。相同模型/Prompt/预算，独立 ContextManager；显式 maxIterations=18、llmTimeoutMs=180000、llmMaxRetries=2、toolTimeoutMs=10000、非流式、最终轮预留关闭。CLI main 仍默认 legacy、默认迭代10。报告 schemaVersion=1、ruleVersion=day22-v3、modelId、runtime、createdAt、显式配置、Git HEAD/-dirty；通过同一时间+UUID关联两份报告。dirty 不唯一、模型 ID 非权重版本，非完整可重放快照；脚本未按 Check 失败置非零退出码，tsconfig 不含 scripts/tests。
+- 最终 Dataset direct-answer（2 Check）、source-query（4，明确 npm scripts）、dynamic-mcp-discovery（5）、skill-plugin（5）。四次真实对照：初版两者4/4；新增序列后 Legacy4/4、Graph3/4（未包含 npm run dev，原始答案未保留，不能确定原因）；明确 npm scripts 后两者4/4；最后持久化版两者4/4，Legacy 55.34s/18轮/17调用，Graph 59.10s/13轮/13调用，均0执行异常。报告文件保存日志已确认，实际 JSON 内容未读取。规则变化、固定执行顺序、随机性、小样本、模型身份未从实际报告取得，不足以做严格性能结论。未覆盖真实流式/取消/超时/最终轮等失败路径；源码查询最耗时。
+- 专项测试 62 个：evaluator 6、checks 29、runner 10、suite 12、persistence 5（学习者分次报告）。预计全量 2236+62=2298，最终待实测。Day22 已学习分类、加权与硬性门槛、质量/路径/效率/安全、LLM Judge Rubric/客观证据/不同模型与人工校准/混淆矩阵、evaluation_error 与保留原始产出，均仅讨论，未实现；实际 Usage、分阶段耗时、Judge/安全审批待后续。
 
 ## 第四周计划调整（2026-12-21 晚间确认）
 
 - 路线：Day22 Evaluation → Day23 Runtime Migration → Day24 File Mutation & Security → Day25 HITL/Checkpoint → Day26 Subagent Review → Day27 Observability & Reliability → Day28 Integrated Practice。具体目标与验收详见 [roadmap](roadmap.md)，均为计划、非已实现功能；按实际精力和评测调整，不要求一个自然日完成一阶段。
 - 长期停止维护两套功能相同的 Runtime。先验证 Graph 行为与真实任务表现，再设默认、退役 Legacy；保留 AgentRunner 抽象。当前 CLI 仍按实际源码默认 legacy，不提前迁移。
 - 从只读升级为受控写入，先做隔离 artifacts/ 下新建文档、拒绝覆盖；逐步支持编辑/覆盖。正式 HITL 前仅明确授权的隔离测试或 Mock/预览，不默认开放真实写入。审批绑定路径、内容、版本（hash），拒绝/取消/文件变化不得提交，AI Reviewer 不替代人工权限；外部副作用不因 Session 失败自动回滚。Checkpoint/HITL 在 Playground 已学习，正式运行时接入待 Day25。
-- Day21 晚间新增真实样本：上手指南（Legacy，学习者将本地 maxIterations 改为18），10轮、48次工具调用（31 read_file、10 list_directory、2 search_tools、5 MCP）；发现后活跃工具6→16，5个无关 Chrome 工具未执行；未加载 Skill，任务完成。最后输入估算38363、累计176474，removedTurns=0。未提供实际 Usage、耗时、完整工具结果；Graph 同题仅学习者定性“差别不大”，未提供统计，不能认定等价。18轮配置是否已推送待核实。Day22 可从该任务与插件自检开始，区分可核验事实、执行轨迹与主观报告质量。
+- Day21 晚间新增真实样本：上手指南（Legacy，学习者将本地 maxIterations 改为18），10轮、48次工具调用（31 read_file、10 list_directory、2 search_tools、5 MCP）；发现后活跃工具6→16，5个无关 Chrome 工具未执行；未加载 Skill，任务完成。最后输入估算38363、累计176474，removedTurns=0。未提供实际 Usage、耗时、完整工具结果；Graph 同题仅学习者定性“差别不大”，未提供统计，不能认定等价。18轮配置是否已推送待核实。Day22 已选用精简源码查询、项目元数据与插件自检等四例建立冒烟基线，原完整上手指南尚未纳入 Dataset。
 - 保留在 backlog：RAG 正式接入/混合检索、Artifact Offloading、Compaction、Provider 兼容、Thinking 显示、Web UI、Shell 执行等；不自动扩大第四周核心范围。
 
 ## Day21 已完成与边界
@@ -22,7 +31,7 @@ Day22 Production Engineering & Coding Agent / Evaluation（第四周首个主题
 - llm.ts：streamComplete() 透传 tools/toolChoice、signal、maxRetries，逐 chunk 消费并通知非空正文增量，最终返回完整 assistant message。7/7。
 - agent-support.ts：有 onTextDelta 时流式，否则原 complete；共用 retry/withTimeout，SDK 禁止自身重试；每次尝试检查 internalSignal，回调前置 hasEmittedText，输出后不重试以免重复/混合文本。6/6。
 - agent-events.ts + AgentOptions.onEvent：model_start/text_delta/model_end（含 iteration，end 含 hasToolCalls）；legacy/graph 共享事件协议，Graph 回调通过 Runtime Context 非持久化 State；工具仍在完整消息后串行执行，Session 成功提交不变。CLI AGENT_STREAM=1 可选开启，默认关闭，逐段正文与模型等待提示、避免最终重复输出。真实 legacy 分片，graph 工具调用+最终答复、Ctrl+C 与 /history、后续问答验证通过（学习者报告）。取消/异常时无成功 model_end，CLI 未单独收尾半行；不改变历史一致性。已清理旧 Graph abort 打印 System Prompt 日志。
-- 未实现：独立 Finalizer、重复调用硬检测、自动语义/混合检索、reasoning/usage/工具参数实时事件、完整多候选/多 Provider 兼容、正式 Evaluation。详见 Day21 日记。
+- 未实现：独立 Finalizer、重复调用硬检测、自动语义/混合检索、reasoning/usage/工具参数实时事件、完整多候选/多 Provider 兼容。独立 Evaluation 于 Day22 实现，详见上文。
 
 ## Day20 已完成与边界
 
@@ -81,8 +90,8 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 - Context：真实 Tokenizer/Usage 校准、API 输出长度限制、JSON/Unicode 安全裁剪、自动重复探索停止、LLM Compaction、ArtifactStore、Prompt Cache 评测；完整历史持续增长，正文预算不限制工具执行/存储。
 - Runtime：整体 deadline、幂等性、Jitter/Retry-After、会话持久化/并发 CAS、正式 Checkpoint/HITL 与共享预算；普通纯文本 chat/streamChat 尚未接入自研可靠性；Agent 的 complete/streamComplete 已共用可靠性策略。
 - LangGraph #3553 依赖版本及 Case 08 正式修复核验；历史覆盖率不是今日覆盖率。
-- 收尾同步：Day19 `b0022db4`、Day20 `8f28b19c` / `c10ccf39`、Day21 `98275332` 已推送 main；实验分支保持隔离。文档更新后需 git pull --ff-only，先确认本地 Git 状态。
+- 收尾同步：Day19 `b0022db4`、Day20 `8f28b19c` / `c10ccf39`、Day21 `98275332`、Day22 `72a8bda9` 已推送 main；实验分支保持隔离。文档更新后需 git pull --ff-only，先确认本地 Git 状态。
 
 ## 新会话提示词
 
-继续 dev-agent，先读 AGENTS.md、docs/progress.md、docs/roadmap.md、相关源码与测试。Day21 主体完成，70 文件、2236/2236 本地回归；最终 typecheck 待确认。已接入多关键词发现、双 Runtime 可选流式工具对话（AGENT_STREAM=1）。Day22 Evaluation 起步（目标为后续 Graph 迁移提供可验证证据），先确认一个核心 Task、范围、验收和预算；按真实事实与工具轨迹设计可复测样本，不先添加功能、删除 Legacy 或扩大权限。第四周后续按 roadmap 逐步推进受控文件写入、HITL 与独立 Review，均尚未完成。语义工具仍仅 experiment，最终轮次预留默认关闭，DeepSeek DSML 未解决。学习者实现核心，AI 解释/Review/辅助测试，按当日实际状态推进。
+继续 dev-agent，先读 AGENTS.md、docs/progress.md、docs/roadmap.md、相关源码与测试。Day22 主体完成，62/62 评测专项分次通过，最终全量/源码 typecheck 待核实；真实 day22-v3 双 Runtime 冒烟均 4/4，报告持久化成功，未覆盖全行为契约。Day23 Runtime Migration：先确认迁移验收与范围、核对确定性契约和真实评测，不直接删除 legacy。默认仍为 legacy。保留 AgentRunner；后续 Day24 受控写入、Day25 HITL、Day26 Reviewer 未实现。语义工具仍仅 experiment，预留最终轮次默认关闭，DeepSeek DSML 未解决。学习者实现核心，AI 解释/Review/辅助测试，按当前实际状态推进。
