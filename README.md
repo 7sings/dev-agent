@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 21 / 28 主体完成（真实任务整合、多关键词工具发现、可选 Streaming Function Calling；学习者本地 70 文件、2236/2236，最终 typecheck 待确认。下一阶段 Day22 Evaluation）**
+**当前进度：Day 22 / 28 主体完成（Agent Evaluation、执行轨迹与 JSON 报告；新增评测专项 62/62，最终全量及 typecheck 待确认。下一阶段 Day23 Runtime Migration）**
 
 ## 功能
 
@@ -53,6 +53,7 @@
 - [x] LangGraph Checkpoint、Thread 隔离、失败恢复、历史 Replay、SQLite 跨进程恢复与任务生命周期保护（Playground）
 - [x] Interrupt/Resume、人工审批、参数修改、多次中断及 SQLite 跨进程审批（Playground）
 - [x] Scoped Registry、Subagent as Tool 与父子 Graph Runtime 集成（Mock 验证）
+- [x] Agent Evaluation：固定任务集、确定性 Check、批量运行、双 Runtime 真实对照、实验元数据与 JSON 报告
 - [x] Vitest 自动化单元测试
 - [x] V8 测试覆盖率统计
 
@@ -69,7 +70,8 @@
 - [ ] 语义工具检索正式接入、MCP 懒加载及运行时 Plugin 注册/卸载
 - [ ] 持久化 Subagent 任务编排
 - [ ] 代码语义检索 Tool 正式接入（已有 experiment 分支实验）、混合检索与更广泛评测
-- [ ] Agent Evaluation
+- [ ] Graph 默认迁移与 Legacy 退役（以行为契约及评测验收为前提）
+- [ ] 更广泛的分类评测、关键安全门槛、LLM-as-a-Judge 与实际 Usage
 - [ ] Tracing 与可观测性
 - [ ] Token 与成本管理
 
@@ -134,6 +136,11 @@ dev-agent/
 │   │   ├── discovery.ts
 │   │   ├── config.ts
 │   │   └── manager.ts
+│   ├── evaluation/
+│   │   ├── types.ts / dataset.ts
+│   │   ├── checks.ts / evaluator.ts
+│   │   ├── runner.ts / report.ts
+│   │   └── persistence.ts
 │   ├── rag/
 │   │   ├── types.ts
 │   │   ├── chunker.ts
@@ -201,8 +208,11 @@ dev-agent/
 │   ├── rag-retrieval-demo.ts
 │   ├── ast-demo.ts
 │   ├── code-chunk-demo.ts
-│   └── code-retrieval-demo.ts
+│   ├── code-retrieval-demo.ts
+│   ├── evaluate-agent.ts
+│   └── evaluation-mcp.json
 ├── tests/
+│   ├── evaluation/          # 五个评测专项测试文件
 │   ├── rag/                 # 十九个 RAG 专项测试文件
 │   ├── core/
 │   │   ├── session.test.ts
@@ -263,7 +273,9 @@ dev-agent/
 │       ├── day17.md
 │       ├── day18.md
 │       ├── day19.md
-│       └── day20.md
+│       ├── day20.md
+│       ├── day21.md
+│       └── day22.md
 ├── AGENTS.md
 ├── .env.example
 ├── .gitignore
@@ -432,6 +444,12 @@ Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`
 
 示例插件见 [demo-plugin](plugins/demo-plugin/README.md)。从仓库根目录启动，将 `demo-plugin` 加入本地 `plugins.json` 的 enabledPlugins 后，可用 `/skills` 和 `demo-plugin-check` 完成真实 MCP + Skill + 动态激活自检；移除启用项并重启即可禁用。默认不启用示例。
 
+### Agent Evaluation
+
+`src/evaluation/` 独立于 Runtime 与 CLI Session，通过 AgentRunner 运行固定 Dataset。Case 包含 messages 和同步 Check；Evaluator 逐项检查（失败也继续），score 为通过项比例，全项通过才算 Case 通过。Runner 深拷贝输入，仅计 Agent 执行耗时；区分 completed（保留完整 AgentResult 和检查详情）与 execution_error（保留错误）。取消及 Evaluator 异常直接传播。Suite 串行运行，普通执行异常不阻断后续 Case；Summary 对所有 Case 统计（执行异常以零分计入，空集平均值为 null）。工具成功检查关联当前 assistant 批次的 call ID 和合法成功 JSON；序列检查是调用意图的子序列，不保证每个匹配调用成功或真实依赖。
+
+`scripts/evaluate-agent.ts` 固定四类用例、16 个 Check（规则 day22-v3）：纯文本、源码查询、动态 MCP 发现、Skill + Plugin。两个独立 Runtime 顺序运行，使用相同模型、Prompt、初始工具、预算与显式 AgentOptions，18 轮、非流式、未预留最终轮；仅启用 project-info MCP、demo-plugin、项目 Skills 及内置工具，不加载 Chrome/第三方 filesystem/用户 Skills。报告 metadata 记录结构版本、实验时间、模型 ID、Runtime、实际配置、规则版本、Git HEAD（工作区不干净则 -dirty）；深拷贝 runs 和 metadata 后生成 summary，按同批次时间与 UUID 写入两个本地 JSON，wx 拒绝覆盖，非原子完整写入。报告包含源码与消息，已忽略 evaluation-results/，不要上传未经脱敏的报告。真实冒烟评测不替代固定 Mock 契约测试；实际 Usage、完整语义正确性和安全门槛尚未实现。
+
 ## Agent Loop 与 Function Calling
 
 LLM 负责工具选择与参数生成，Runtime 负责执行、结果反馈和预算控制。
@@ -593,7 +611,17 @@ npx tsx src/playground/langgraph-hitl-persistence.ts resume hitl-demo approve
 
 HITL_DB_PATH 默认 ./hitl-checkpoints.sqlite；测试使用独立临时数据库。审批工具为 Mock，不执行真实文件写入。新实验使用新 taskId，旧审批 payload 未迁移。
 
-### 11. 类型检查
+### 11. 真实 Agent 双 Runtime 评测
+
+从仓库根目录运行，使用已有模型环境配置、Git 及本地 demo-plugin：
+
+```bash
+npx tsx scripts/evaluate-agent.ts
+```
+
+会真实请求模型（产生延迟及 API 用量），按 Legacy → Graph 顺序输出各 Case 的结果、失败原因、轮次、工具调用与耗时；两个 JSON 报告保存到 `evaluation-results/`，文件名共享同一次实验 ID。独立评测 MCP 配置不连接 Chrome。检查失败只记录，不是 CI 发布门槛；脚本未按失败率设置退出码。正式比较应固定规则版本与配置、干净工作区、多次重复（可交替执行顺序）；脚本不在当前 tsconfig 的 src 检查范围内。
+
+### 12. 类型检查
 
 ```bash
 npx tsc --noEmit
@@ -689,6 +717,8 @@ npm run test:coverage
 ```
 
 ### 测试结果
+
+Day 22 学习者本地专项报告（2026-12-22）：评测模块 62/62（Evaluator 6、Checks 29、Runner 10、Suite/Report 12、Persistence 5，分次运行）。预计全量 2298 项/75 文件，最终全量、独立 typecheck、tests 类型检查及覆盖率未提供，不视为实测。最后一次真实评测两 Runtime 各 4/4、16/16 检查通过，0 执行异常；Legacy 55.34s/18 轮/17 次工具调用，Graph 59.10s/13 轮/13 次。两个 JSON 保存成功（本地日志，未读取文件内容）。详见 [Day22](docs/learning/day22.md)。
 
 Day 21 学习者本地报告（2026-12-21）：70 文件、2236/2236（1.75s）；净增 33 项：工具发现5、分片聚合15、SDK 流式7、流式可靠性6。真实 CLI 验证 legacy/graph、正文增量、工具决策及 Graph 取消/历史/后续问答。最终独立 typecheck、tests 类型检查及覆盖率待确认，AI 未独立执行测试。详见 [Day21](docs/learning/day21.md)。
 
@@ -875,6 +905,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 | Day 19：Codebase Retrieval | Task 1–5 完成，真实源码索引与恢复验证；语义 Tool 仅 experiment | [学习日记](docs/learning/day19.md) |
 | Day 20：Context Engineering | 主体完成，2203/2203；两级裁剪、按行读取、可选最终轮次；DeepSeek 真实兼容性待解决 | [学习日记](docs/learning/day20.md) |
 | Day 21：Integrated Practice & Streaming | 主体完成，2236/2236；真实任务对照、多词评分、双 Runtime 流式接入 | [学习日记](docs/learning/day21.md) |
+| Day 22：Evaluation | 主体完成，62/62 专项；双 Runtime 冒烟评测、轨迹检查、报告持久化；最终全量待确认 | [学习日记](docs/learning/day22.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -910,7 +941,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 - 无法回滚已执行工具产生的外部副作用；无幂等性保障、整体 Deadline、Jitter 或 Retry-After 处理；429 尚未区分额度耗尽。
 - 自研可靠性策略仅接入 Agent 工具对话路径；客户端取消不证明远端推理或计费停止，Ctrl+D 等边界未单独实测。
 - LLMClient 测试覆盖仍偏低；源码类型检查不包含 tests，覆盖率统计包含 helper。
-- 尚未实现模型输出自动验证；Day 7 真实 CLI 已触发历史裁剪，普通及流式链路有 Mock 测试，Day21 Agent 流式链路另有真实双 Runtime 验证。
+- 已有独立确定性评测脚本，尚未实现生产请求实时输出验证、分类指标/硬性安全门槛、Judge、实际 Usage 或自动重复 Benchmark；评测报告不保存完整可重放环境，失败前的轨迹、异常评测及中断后的部分 Suite 未持久化。Day 7 真实 CLI 已触发历史裁剪，普通及流式链路有 Mock 测试，Day21 Agent 流式链路另有真实双 Runtime 验证。
 
 ## 项目目标
 
