@@ -13,13 +13,12 @@ export function createFileTool(
         name: 'create_file',
 
         description:
-            'Create a new Markdown file in the authorized artifacts directory. Existing files cannot be overwritten.',
-
+            'Create a new file in the authorized artifacts directory with the specified name and content. Supports arbitrary text-based file formats. Existing files cannot be overwritten.',
         parameters: z.strictObject({
             fileName: z.string()
-                .regex(/\S/)
-                .refine(value => !value.includes('\0')).describe('The name of file to create'),
-            content: z.string().refine(content => Buffer.byteLength(content, 'utf8') <= 64 * 1024)
+                .describe('Name of the file to create, including its extension.'),
+            content: z.string()
+                .describe('Text content to write into the new file. Maximum size: 64 KiB in UTF-8.'),
         }),
 
         async execute(args, signal) {
