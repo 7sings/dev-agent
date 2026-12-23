@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resolveSafeCreatePath } from '../../src/utils/safe-create-path.js';
@@ -24,7 +24,7 @@ describe('resolveSafeCreatePath', () => {
         async fileName => {
             const artifacts = await createRoot();
             await expect(resolveSafeCreatePath(artifacts, fileName))
-                .resolves.toBe(path.join(artifacts, fileName));
+                .resolves.toBe(path.join(await realpath(artifacts), fileName));
         },
     );
 
