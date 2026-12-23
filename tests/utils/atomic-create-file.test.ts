@@ -71,4 +71,19 @@ describe('atomicCreateFile', () => {
         expect(rmSpy).toHaveBeenCalled();
         expect(consoleSpy).toHaveBeenCalledWith(cleanupError);
     });
+
+    it('cleans the staged file when cancelled after writing but before publication', async () => {
+        const target = await setup();
+        const controller = new AbortController();
+        const reason = new Error('cancel before publish');
+        const originalWriteFile = fs.writeFile;
+        vi.spyOn(fs, 'writeFile').mockImplementation((...args) => {
+            return originalWriteFile(...args).then(() => {
+                controller.abort(reason);
+            });
+        });
+
+        await expect(atomicCreateFile(target, 'staged content', controller.signal)).rejects.toBe(reason);
+        await expect(readdir(root)).resolves.toEqual([]);
+    });
 });
