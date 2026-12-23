@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
 
-// 仅允许字母或数字开头，主体由字母/数字/下划线/连字符组成，且固定为 .md 后缀
-const SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/;
+// 允许常见文本文件名；路径分隔符和隐藏文件名不在允许范围内
+const SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const MAX_FILENAME_LENGTH = 255;
 
 export async function resolveSafeCreatePath(
