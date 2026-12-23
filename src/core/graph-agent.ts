@@ -298,6 +298,8 @@ export class GraphAgentRuntime implements AgentRunner {
             iteration,
             hasToolCalls: Boolean(assistantMessage.tool_calls?.length),
         });
+        signal?.throwIfAborted();
+
         if (isFinalIteration && assistantMessage.tool_calls?.length) {
             throw new Error('Tool calls are not allowed in final iteration');
         }
@@ -365,24 +367,28 @@ export class GraphAgentRuntime implements AgentRunner {
         // context
         // signal
         // recursionLimit
-        const result = await this.graph.invoke({
-            messages,
-            maxIterations,
-            activeToolNames,
-            reserveFinalIteration
-        }, {
-            context: {
-                llmTimeoutMs,
-                llmMaxRetries,
-                toolTimeoutMs,
-                onEvent: options.onEvent,
-            },
-            signal,
-            recursionLimit,
-        })
+        let result;
+        try {
+            result = await this.graph.invoke({
+                messages,
+                maxIterations,
+                activeToolNames,
+                reserveFinalIteration
+            }, {
+                context: {
+                    llmTimeoutMs,
+                    llmMaxRetries,
+                    toolTimeoutMs,
+                    onEvent: options.onEvent,
+                },
+                signal,
+                recursionLimit,
+            })
+        } catch (error) {
+            signal?.throwIfAborted();
+            throw error;
+        }
 
-        // TODO 6：
-        // Graph 执行完成后再次检查 signal
         signal?.throwIfAborted();
 
         // TODO 7：

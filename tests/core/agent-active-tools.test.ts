@@ -136,6 +136,52 @@ describe.each([
             .filter(tool => tool.type === 'function')
             .map(tool => tool.function.name);
     }
+    it('preserves cancellation from model_end before returning success', async () => {
+        const controller = new AbortController();
+        const reason = new Error('Cancelled at model_end');
+
+        vi.spyOn(llm, 'streamComplete')
+            .mockResolvedValue(finalResponse());
+
+        await expect(agent.run(messages, {
+            signal: controller.signal,
+
+            onEvent(event) {
+                if (event.type === 'model_end') {
+                    controller.abort(reason);
+                }
+            },
+        })).rejects.toBe(reason);
+    });
+    it('emits model_end before rejecting a final-round tool call', async () => {
+        const onEvent = vi.fn();
+
+        vi.spyOn(llm, 'streamComplete')
+            .mockResolvedValue(
+                toolResponse(createToolCall('browser_click'))
+            );
+
+        await expect(agent.run(messages, {
+            maxIterations: 1,
+            reserveFinalIteration: true,
+            onEvent,
+        })).rejects.toThrow(
+            'Tool calls are not allowed in final iteration'
+        );
+
+        // 即使模型请求调用工具，也不能真正执行
+        expect(browserTool.execute).not.toHaveBeenCalled();
+
+        // 模型响应生命周期应该完整
+        expect(onEvent.mock.calls).toEqual([
+            [{ type: 'model_start', iteration: 1 }],
+            [{
+                type: 'model_end',
+                iteration: 1,
+                hasToolCalls: true,
+            }],
+        ]);
+    });
 
     it('exposes all tools by default', async () => {
         vi.mocked(llm.complete)

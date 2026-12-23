@@ -187,17 +187,20 @@ export class AgentRuntime implements AgentRunner {
             });
 
             externalSignal?.throwIfAborted();
+            onEvent?.({
+                type: 'model_end',
+                iteration,
+                hasToolCalls: Boolean(assistantMessage.tool_calls?.length),
+            });
+            externalSignal?.throwIfAborted();
+
             if (isFinalIteration && assistantMessage.tool_calls?.length) {
                 throw new Error('Tool calls are not allowed in final iteration');
             }
             // TODO 6: 保存完整 assistant message
             tempMessages.push(assistantMessage);
 
-            onEvent?.({
-                type: 'model_end',
-                iteration,
-                hasToolCalls: Boolean(assistantMessage.tool_calls?.length),
-            });
+
 
             // TODO 7: 判断是否存在 tool_calls
             // 如果不存在：
