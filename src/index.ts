@@ -4,7 +4,8 @@ import 'dotenv/config';
 
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
-import { homedir } from 'node:os';
+import { mkdtemp } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { LLMClient } from './core/llm';
@@ -14,11 +15,7 @@ import { GraphAgentRuntime } from './core/graph-agent.js';
 import type { AgentRunner } from './core/agent.js';
 import { buildSystemPrompt } from './core/system-prompt';
 
-import { getCurrentTimeTool } from './tools/get-current-time';
-import { ToolRegistry } from './tools/registry';
-import { listDirectoryTool } from './tools/list-directory';
-import { readFileTool } from './tools/read-file';
-import { searchCodeTool } from './tools/search-code';
+import { createBuiltinRegistry } from './tools/builtins';
 import { createLoadSkillTool } from './tools/load-skill';
 
 import { ContextManager } from './core/context-manager.js';
@@ -37,20 +34,10 @@ import {
 import { loadPluginConfig } from './plugins/config';
 import type { PluginInfo } from './plugins/manifest';
 
-import { createSearchToolsTool } from './tools/search-tools';
 import type { AgentEventHandler } from './core/agent-events';
 
 const PLUGINS_CONFIG_FILE = 'plugins.json';
 const PLUGINS_DIR = 'plugins';
-
-const INITIAL_ACTIVE_TOOLS = [
-  'get_current_time',
-  'list_directory',
-  'read_file',
-  'search_code',
-  'load_skill',
-  'search_tools',
-] as const;
 
 const llm = new LLMClient({
   apiKey: process.env.LLM_API_KEY!,
@@ -58,15 +45,13 @@ const llm = new LLMClient({
   model: process.env.LLM_MODEL!,
 });
 
-
-
-const registry = new ToolRegistry();
-
-registry.register(getCurrentTimeTool);
-registry.register(listDirectoryTool);
-registry.register(readFileTool);
-registry.register(searchCodeTool);
-registry.register(createSearchToolsTool(registry));
+const artifactRoot = process.argv.slice(2).includes('--allow-create-file')
+  ? await mkdtemp(resolve(tmpdir(), 'dev-agent-artifacts-'))
+  : undefined;
+const { registry, initialActiveTools } = createBuiltinRegistry(artifactRoot);
+if (artifactRoot) {
+  console.log(`[create_file] 输出目录 ${artifactRoot}`);
+}
 
 const mcpManager = new McpManager();
 const pluginManager = new PluginManager();
@@ -270,7 +255,7 @@ try {
               const res = await session.sendWithTools(input, {
                 signal: currentController.signal,
                 llmTimeoutMs: 180_000,
-                initialActiveTools: INITIAL_ACTIVE_TOOLS,
+                initialActiveTools,
                 onEvent: streamingEnabled ? onEvent : undefined,
               });
               if (!hasPrintedText) {
