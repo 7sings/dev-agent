@@ -3,7 +3,6 @@ import 'dotenv/config';
 import { resolve } from 'node:path';
 
 import { LLMClient } from '../src/core/llm.js';
-import { AgentRuntime } from '../src/core/agent.js';
 import { GraphAgentRuntime } from '../src/core/graph-agent.js';
 
 import type {
@@ -207,14 +206,6 @@ async function main(): Promise<void> {
             name: string;
             agent: AgentRunner;
         }> = [
-                {
-                    name: 'legacy',
-                    agent: new AgentRuntime(
-                        llm,
-                        registry,
-                        createContextManager(),
-                    ),
-                },
                 {
                     name: 'graph',
                     agent: new GraphAgentRuntime(

@@ -9,7 +9,6 @@ import { resolve } from 'node:path';
 
 import { LLMClient } from './core/llm';
 import { ChatSession } from './core/session.js';
-import { AgentRuntime } from './core/agent';
 
 import { GraphAgentRuntime } from './core/graph-agent.js';
 import type { AgentRunner } from './core/agent.js';
@@ -112,7 +111,7 @@ try {
     safetyMargin: 20480,
   })
 
-  const runtimeMode = process.env.AGENT_RUNTIME ?? 'legacy';
+  const runtimeMode = process.env.AGENT_RUNTIME ?? 'graph';
 
   const streamingEnabled = process.env.AGENT_STREAM === '1';
 
@@ -122,7 +121,7 @@ try {
   //
   // 非法时抛出：
   // Invalid AGENT_RUNTIME: xxx
-  if (runtimeMode !== 'legacy' && runtimeMode !== 'graph') {
+  if (runtimeMode !== 'graph') {
     throw new Error(`Invalid AGENT_RUNTIME: ${runtimeMode}`);
   }
   // TODO 2：
@@ -134,13 +133,7 @@ try {
   // llm
   // registry
   // contextManager
-  let agent: AgentRunner;
-
-  if (runtimeMode === 'legacy') {
-    agent = new AgentRuntime(llm, registry, contextManager);
-  } else {
-    agent = new GraphAgentRuntime(llm, registry, contextManager);
-  }
+  const agent: AgentRunner = new GraphAgentRuntime(llm, registry, contextManager);
   // TODO 3：
   // 输出启动日志：
   // [Runtime] legacy
