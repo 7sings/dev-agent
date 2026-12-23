@@ -3,6 +3,7 @@ import { APIError, APIConnectionError } from 'openai';
 import { z } from 'zod';
 import type { ChatCompletionMessage } from 'openai/resources/chat/completions';
 import type { Message } from '../../src/types.js';
+import { GraphAgentRuntime } from '../../src/core/graph-agent.js';
 import { AgentRuntime } from '../../src/core/agent.js';
 import { LLMClient } from '../../src/core/llm.js';
 import { ChatSession } from '../../src/core/session.js';
@@ -20,14 +21,19 @@ const calls: ChatCompletionMessage = {
 const single: ChatCompletionMessage = { ...calls, tool_calls: calls.tool_calls!.slice(0, 1) };
 const messages: Message[] = [{ role: 'system', content: 'system' }, { role: 'user', content: 'test' }];
 const pending = <T>() => new Promise<T>(() => {});
-function setup() {
+const runtimes = [
+    { name: 'Legacy', Runtime: AgentRuntime },
+    { name: 'Graph', Runtime: GraphAgentRuntime },
+];
+
+function setup(Runtime: typeof AgentRuntime | typeof GraphAgentRuntime = AgentRuntime) {
     const llm = new LLMClient({ apiKey: 'test-key', baseURL: 'https://example.com', model: 'test-model' });
     const complete = vi.spyOn(llm, 'complete').mockRejectedValue(new Error('Unexpected LLM call'));
     const registry = new ToolRegistry();
     const execute = vi.fn(async (args: { value: string }, _signal?: AbortSignal): Promise<unknown> => args.value);
     const tool = defineTool({ name: 'demo', description: 'test', parameters: z.strictObject({ value: z.string() }), execute });
     registry.register(tool);
-    const agent = new AgentRuntime(llm, registry);
+    const agent = new Runtime(llm, registry);
     return { llm, complete, registry, execute, tool, agent, session: new ChatSession(llm, 'system', agent) };
 }
 beforeEach(() => vi.useFakeTimers());
@@ -137,8 +143,8 @@ describe('Agent reliability', () => {
         expect(session.getHistory()).toEqual(before);
         expect(vi.getTimerCount()).toBe(0);
     });
-    it('cancels during model backoff and preserves history', async () => {
-        const { session, complete } = setup();
+    it.each(runtimes)('$name cancels during model backoff and preserves history', async ({ Runtime }) => {
+        const { session, complete } = setup(Runtime);
         const c = new AbortController();
         complete.mockRejectedValueOnce(new TimeoutError(10));
         const before = session.getHistory();
@@ -152,8 +158,8 @@ describe('Agent reliability', () => {
         expect(session.getHistory()).toEqual(before);
         expect(vi.getTimerCount()).toBe(0);
     });
-    it('cancels a running tool, skips later tools and does not commit history', async () => {
-        const { session, complete, execute } = setup();
+    it.each(runtimes)('$name cancels a running tool, skips later tools and does not commit history', async ({ Runtime }) => {
+        const { session, complete, execute } = setup(Runtime);
         const c = new AbortController();
         complete.mockResolvedValueOnce(calls);
         execute.mockImplementationOnce(async (_, s) => { await abortableSleep(100, s); return 'late'; });
