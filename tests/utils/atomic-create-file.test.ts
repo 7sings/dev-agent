@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as fs from 'node:fs/promises';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { atomicCreateFile } from '../../src/utils/atomic-create-file.js';
+
+vi.mock('node:fs/promises', async importOriginal => {
+    const actual = await importOriginal<typeof import('node:fs/promises')>();
+    return {
+        ...actual,
+        rm: vi.fn(actual.rm),
+        writeFile: vi.fn(actual.writeFile),
+    };
+});
 
 describe('atomicCreateFile', () => {
     let root = '';
@@ -58,17 +66,12 @@ describe('atomicCreateFile', () => {
 
     it('does not mask a successful commit when temporary cleanup fails', async () => {
         const target = await setup();
-        const originalRm = fs.rm;
         const cleanupError = new Error('cleanup failed');
-        const rmSpy = vi.spyOn(fs, 'rm').mockImplementation(async (...args) => {
-            const [first, ...rest] = args;
-            if (String(first).includes('.create-file-')) throw cleanupError;
-            return originalRm(first, ...rest);
-        });
+        vi.mocked(rm).mockRejectedValueOnce(cleanupError);
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         await expect(atomicCreateFile(target, 'committed')).resolves.toBeUndefined();
         await expect(readFile(target, 'utf8')).resolves.toBe('committed');
-        expect(rmSpy).toHaveBeenCalled();
+        expect(rm).toHaveBeenCalled();
         expect(consoleSpy).toHaveBeenCalledWith(cleanupError);
     });
 
@@ -76,11 +79,10 @@ describe('atomicCreateFile', () => {
         const target = await setup();
         const controller = new AbortController();
         const reason = new Error('cancel before publish');
-        const originalWriteFile = fs.writeFile;
-        vi.spyOn(fs, 'writeFile').mockImplementation((...args) => {
-            return originalWriteFile(...args).then(() => {
-                controller.abort(reason);
-            });
+        const originalWriteFile = vi.mocked(writeFile).getMockImplementation()!;
+        vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
+            await originalWriteFile(...args);
+            controller.abort(reason);
         });
 
         await expect(atomicCreateFile(target, 'staged content', controller.signal)).rejects.toBe(reason);
