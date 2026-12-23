@@ -70,7 +70,7 @@ Day21 按一个真实有界 Review 任务验证已有能力组合：证据质量
 |---|---|---|---|
 | 22 | Evaluation | 固定 Dataset、规则/轨迹评测、真实双 Runtime 对照、实验元数据和 JSON 报告；实际 Usage 延至 Day27 | 完成，62/62 专项；Day23 补测 2298/2298；最后双 Runtime 4/4、16/16 Check |
 | 23 | Runtime Migration | 根据评测结果将 Graph 逐步设为默认，保留 AgentRunner 抽象；功能与失败/取消契约通过后再退役 Legacy，Git 历史保留其学习实现 | 完成，四组真实对照各 16/16；退役后 2288/2288 |
-| 24 | File Mutation & Security | 最小受控 create_file，优先可信 artifacts/ 下创建 Markdown 且拒绝覆盖；写入参数、路径、权限、字节预算、预览与原子提交；再按需求考虑 write_file / edit_file | 计划 |
+| 24 | File Mutation & Security | 显式启用 `create_file`，在独立临时目录内创建 UTF-8 文本。限制路径和字节数，原子发布并拒绝覆盖 | 完成，2328/2328，真实 CLI 验证通过 |
 | 25 | Human-in-the-loop | 将 Day11/12 Checkpoint、Interrupt/Resume 与审批正式接入 Graph；拒绝、取消、修改方案、恢复及审批后文件变化等失败路径，审批绑定具体操作与内容 | 计划 |
 | 26 | Subagent Collaboration | 复用 Day13/14 子 Agent，以独立只读 Reviewer 审查修改，基于实际文件与测试结果验证；AI Review 不替代用户授权 | 计划 |
 | 27 | Observability & Reliability | 利用 AgentEvent 扩展工具开始/结束、耗时、实际 Usage、成本与 Trace；按 Day22 数据决定是否加入重复探索硬检测及停止策略 | 计划 |
@@ -85,6 +85,12 @@ Day23 第一 Task：先清点 AgentRunner/Session、Runtime、公共可靠性、
 ### Day23 结果（2026-12-23）
 
 完成事件和取消协议修复、Graph 默认迁移与 Legacy 退役。四组固定 day22-v3 真模型对照交替执行，双方各 16/16 Case、64/64 Check、0 执行异常。迁移前全量 2304/2304，退役后 2288/2288；保留 AgentRunner 与历史评测报告类型。见 [Day23](learning/day23.md)。
+
+### Day24 结果与 Day25 起点（2026-12-23）
+
+CLI 通过 `--allow-create-file` 授权整个进程，每次启动分配独立目录。真实模型创建了 `hello.ts`，已在文件系统核对内容。保留通用文本格式，暂不支持编辑、覆盖或写入项目源码。详见 [Day24](learning/day24.md)。
+
+Day25 先设计一次审批对应的操作、内容和状态，再接入 Graph 的暂停与恢复。用同一批次中一次读取、一次批准创建和一次拒绝创建验证结果关联，并检查恢复时是否重复执行已提交的写入。
 
 ### 迁移与写入边界
 

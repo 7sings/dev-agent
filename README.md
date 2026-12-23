@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 23 / 28 完成（Graph Runtime 迁移、Legacy 退役与回归验证。下一阶段 Day24 File Mutation & Security）**
+**当前进度：Day 24 / 28 完成。CLI 可在隔离目录内创建文本文件，下一阶段为 Day25 逐次审批与恢复。**
 
 ## 功能
 
@@ -387,7 +387,7 @@ GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool
 
 `src/utils/reliability.ts` 提供 `abortableSleep(ms, signal?)`、`withTimeout(task, {timeoutMs, signal?})`、`retry(task, options)` 及 `TimeoutError`。withTimeout 为每次执行创建内部 Controller，传播外部取消，使用 Promise.race 结束等待，finally 清理定时器及监听器；底层任务必须协作响应 Signal 才能停止自身工作。retry 使用有限次数和有上限的指数退避，取消优先于结果或重试。
 
-CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具只读；MCP 白名单按配置开放工具（Chrome DevTools 实验含页面交互），但不构成第三方进程权限隔离。
+CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具默认只读，显式启用 `--allow-create-file` 后可在隔离目录新建文件；MCP 白名单按配置开放工具（Chrome DevTools 实验含页面交互），但不构成第三方进程权限隔离。
 
 CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、GraphAgentRuntime 与工具层传递 Signal 并在关键异步边界检查。普通纯文本 chat/streamChat 尚未接入自研可靠性策略；Agent complete/streamComplete 共用可靠性，已发出非空正文后禁止重试，避免重复或混合内容。
 
@@ -437,7 +437,7 @@ MCP 是外部能力接入协议，Function Calling 是模型工具调用机制�
 
 根目录可选 `plugins.json` 声明 `enabledPlugins`（缺失或空列表默认禁用）。`plugins/<name>/plugin.json` 声明版本、描述及相对 MCP 配置/Skill 路径；严格校验名称、文件大小、真实路径与目标类型。PluginManager 启动时按配置顺序初始化各 MCP Manager，再统一发现 Skill；失败尽力回滚已注册 MCP 工具，保留旧 Skill 快照。退出时关闭插件与宿主 MCP 连接。仅限可信本地插件，不提供沙箱、热卸载或运行时安装；MCP command/args 相对当前工作目录执行。
 
-Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`initialActiveTools` 未指定时兼容全部工具，显式空数组不暴露工具。CLI 初始暴露六个内置工具（时间、目录、文件、代码搜索、load_skill、search_tools）。`search_tools` 先 trim/lowercase 后按空白分词去重，名称完全匹配加10分，每个关键词命中名称加3分、否则命中描述加1分，过滤零分、全候选排序后截取 limit，返回名称和描述（默认 10，最多 20）；仅可信搜索工具的合法成功结果可累计激活已注册名称。下一轮才暴露新增 Schema；同一轮执行按该轮 Schema 名称快照校验，未激活调用拒绝。每轮按实际 Schema 重算上下文预算。激活不是授权白名单，全部已注册工具仍可被发现。新 run 重置激活集合，历史仍保留。
+Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`initialActiveTools` 未指定时兼容全部工具，显式空数组不暴露工具。CLI 默认提供六个初始工具（时间、目录、文件读取、代码搜索、load_skill、search_tools）。启用 `--allow-create-file` 后，`create_file` 也在首轮可用。关闭时内置创建工具不注册，`search_tools` 无法将其激活。`search_tools` 先 trim/lowercase 后按空白分词去重，名称完全匹配加10分，每个关键词命中名称加3分、否则命中描述加1分，过滤零分、全候选排序后截取 limit，返回名称和描述（默认 10，最多 20）；仅可信搜索工具的合法成功结果可累计激活已注册名称。下一轮才暴露新增 Schema；同一轮执行按该轮 Schema 名称快照校验，未激活调用拒绝。每轮按实际 Schema 重算上下文预算。激活不是授权白名单，全部已注册工具仍可被发现。新 run 重置激活集合，历史仍保留。
 
 示例插件见 [demo-plugin](plugins/demo-plugin/README.md)。从仓库根目录启动，将 `demo-plugin` 加入本地 `plugins.json` 的 enabledPlugins 后，可用 `/skills` 和 `demo-plugin-check` 完成真实 MCP + Skill + 动态激活自检；移除启用项并重启即可禁用。默认不启用示例。
 
@@ -523,9 +523,18 @@ AGENT_RUNTIME=graph npm run dev
 
 # 可选流式 Agent（默认关闭）
 AGENT_STREAM=1 npm run dev
+
+# 允许本次进程在独立临时目录中创建文件
+npm run dev -- --allow-create-file
 ```
 
 AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日志显示当前 Runtime。
+
+#### 创建并查看文件
+
+启用后，先看启动日志里的 `[create_file] 输出目录`，再输入“帮我创建一个 hello.ts 文件，实现一个两数相加的函数”。每次启动都会在系统临时目录下新建一个 `dev-agent-artifacts-*` 目录。项目目录里看不到生成的文件，重新启动也会换目录。
+
+在 macOS 上，把日志里的完整目录路径粘贴到 Finder 的“前往文件夹”（⇧⌘G），打开 `hello.ts` 核对内容。需要长期保留时请另行保存。启动开关对整个进程有效，当前没有逐次审批。
 
 ### 4. Function Calling 实验
 
@@ -642,6 +651,7 @@ npx tsc --noEmit
 | get_current_time | 获取指定时区的当前时间 |
 | list_directory | 查看 src 内的目录结构 |
 | read_file | 读取 src 内允许的 UTF-8 文本文件 |
+| create_file | 可选。在本次启动的隔离目录中新建 UTF-8 文本，禁止覆盖 |
 | search_code | 在 src 及子目录搜索字面量文本，返回路径、行号、代码与截断标记 |
 | load_skill | 加载已发现 Skill 的完整指令 |
 | mcp_project-info_get_project_info | 查询项目基本信息、依赖或 npm scripts |
@@ -658,7 +668,11 @@ npx tsc --noEmit
 
 ### 文件工具访问边界
 
-以下仅针对内置文件工具，不适用于第三方 MCP。路径相对于项目根目录，例如 `src/core/agent.ts`；CLI 应从项目根目录启动。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。`read_file` 支持 `startLine`（1-based，默认1）、`limit`（默认200、最大500），返回原始文本的连续行切片、实际 startLine/endLine、totalLines、hasMore；复用 LineMap 保留原换行。仍完整读取受限文件后切片，非流式 I/O。
+以下边界仅适用于内置工具，第三方 MCP 的权限需单独管理。
+
+**创建文件**。`create_file` 只接受 `fileName` 和 `content`，返回 `fileName` 和 `bytesWritten`。文件名最长 255 个字符，首字符为 ASCII 字母或数字，其余字符还允许 `.`、`_` 和 `-`。无需特定扩展名，禁止子目录和隐藏文件。正文按 UTF-8 计，最多 64 KiB。工具先写临时文件，再通过硬链接发布，要求文件系统支持硬链接。发布成功后，即使后续对话取消，文件也会保留。
+
+**读取源码**。`read_file` 仍限定在 `src/`，无法回读上述临时目录。路径相对于项目根目录，例如 `src/core/agent.ts`；CLI 应从项目根目录启动。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。`read_file` 支持 `startLine`（1-based，默认1）、`limit`（默认200、最大500），返回原始文本的连续行切片、实际 startLine/endLine、totalLines、hasMore；复用 LineMap 保留原换行。仍完整读取受限文件后切片，非流式 I/O。
 
 这是可信本地工作区的基础控制，不是生产级沙箱；仍存在竞态及敏感信息识别不完整等风险。文件内容会进入模型上下文，不应将真实密钥交给工具。
 
@@ -713,6 +727,8 @@ npm run test:coverage
 ```
 
 ### 测试结果
+
+Day 24（2026-12-23）完成隔离文件创建。全量 79 个测试文件、2328/2328 通过，源码及新增注册测试类型检查通过。真实 CLI 用两轮模型调用创建 `hello.ts`，已核对文件内容。详见 [Day24](docs/learning/day24.md)。
 
 Day 23（2026-12-23）：Graph 为唯一 Runtime；退役后全量 75 文件、2288/2288，源码及迁移测试/评测脚本类型检查通过；真实四组对照双方各 16/16、64/64 Check、0 执行异常（迁移前）。详见 [Day23](docs/learning/day23.md)。
 
@@ -905,6 +921,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 | Day 21：Integrated Practice & Streaming | 主体完成，2236/2236；真实任务对照、多词评分、双 Runtime 流式接入 | [学习日记](docs/learning/day21.md) |
 | Day 22：Evaluation | 主体完成，62/62 专项；双 Runtime 冒烟评测、轨迹检查、报告持久化；全量 2298/2298（Day23 补测） | [学习日记](docs/learning/day22.md) |
 | Day 23：Runtime Migration | 完成；迁移前 2304/2304，退役后 2288/2288；双 Runtime 四组各 16/16 | [学习日记](docs/learning/day23.md) |
+| Day 24：File Mutation & Security | 完成。隔离创建、拒绝覆盖、取消与并发测试、真实 CLI 验证 | [学习日记](docs/learning/day24.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
