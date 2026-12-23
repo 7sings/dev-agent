@@ -24,7 +24,7 @@ type ProgressEvent = {
     progress: number;
     message?: string;
 };
-// TODO 1:
+
 // 定义共享 State Schema
 const WorkflowState = new StateSchema({
     input: z.string(),
@@ -36,7 +36,7 @@ const WorkflowState = new StateSchema({
         z.array(z.string()).default(() => []),
         {
             reducer: (current, update) => {
-                // TODO 1：实现日志累加
+                // 实现日志累加
                 return [...current, ...update];
             },
         }
@@ -51,7 +51,7 @@ const WorkflowState = new StateSchema({
 });
 
 
-// TODO 2:
+
 // 实现 normalize 节点
 // 去除首尾空格并转为小写
 function normalize(state: typeof WorkflowState.State) {
@@ -64,7 +64,7 @@ function normalize(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 3:
+
 // 实现 analyze 节点
 // 统计字符数（包含中间空格）
 // 统计单词数（连续空白作为分隔符）
@@ -79,7 +79,7 @@ async function countWords(
         throw new Error('normalized 字段未定义');
     }
 
-    // TODO 1：封装 emitProgress 方法
+    // 封装 emitProgress 方法
     // 通过 config.writer 发送 ProgressEvent
     const emitProgress = (progress: number) => {
         const event: ProgressEvent = {
@@ -90,10 +90,10 @@ async function countWords(
         config.writer?.(event);
     }
 
-    // TODO 2：发送 0% 进度
+    // 发送 0% 进度
     emitProgress(0);
 
-    // TODO 3：模拟四个执行阶段
+    // 模拟四个执行阶段
     // 每个阶段 sleep(500)
     // 分别发送 25%、50%、75%、100%
     for (const progress of [25, 50, 75, 100]) {
@@ -101,9 +101,9 @@ async function countWords(
         emitProgress(progress);
     }
 
-    // TODO 4：统计单词数量
+    // 统计单词数量
     const wordCount = normalized.split(/\s+/).filter(Boolean).length;
-    // TODO 5：返回原有局部 State 更新
+    // 返回原有局部 State 更新
     return {
         wordCount,
         logs: ['countWords executed'],
@@ -129,7 +129,7 @@ async function countCharacters(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 4:
+
 // 实现 summarize 节点
 // 输出 Characters: 15, Words: 2
 function summarize(state: typeof WorkflowState.State) {
@@ -147,7 +147,7 @@ function summarize(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 5:
+
 // 使用 addNode 注册三个节点
 // 使用 addEdge 串联执行流程
 // START -> normalize -> countCharacters | countWords -> summarize -> END

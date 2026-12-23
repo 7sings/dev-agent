@@ -53,7 +53,7 @@ async function reviewOne(
         throw new Error('Task cannot be empty');
     }
     const { task, code, id } = input;
-    // TODO 1:
+
     // 调用 subagentGraph.invoke
     // 输入只包括 task、code
     // recursionLimit: 10
@@ -95,11 +95,11 @@ async function reviewOne(
 async function reviewAll(
     inputs: ReviewTask[]
 ): Promise<ReviewResult[]> {
-    // TODO 2:
+
     // 使用 Promise.allSettled
     // 并行执行 reviewOne
     //
-    // TODO 3:
+
     // 按照原始 inputs 顺序组装结果
     // fulfilled → 保留 ReviewResult
     // rejected  → { id, status: 'failed', error }

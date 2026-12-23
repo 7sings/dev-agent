@@ -53,7 +53,7 @@ export interface ResolvedAgentOptions {
 export function resolveAgentOptions(
     options: AgentOptions = {},
 ): ResolvedAgentOptions {
-    // TODO 1：
+
     // 解构 options 并设置默认值
     //
     // maxIterations = 10
@@ -63,21 +63,21 @@ export function resolveAgentOptions(
     // signal
     const { maxIterations = 10, llmTimeoutMs = 60000, llmMaxRetries = 2, toolTimeoutMs = 10000, signal, reserveFinalIteration = false } = options;
 
-    // TODO 2：
+
     // 使用 isPositiveInteger 校验 maxIterations
     // 异常：Invalid maxIterations: xxx
     if (!isPositiveInteger(maxIterations)) {
         throw new Error(`Invalid maxIterations: ${maxIterations}`);
     }
 
-    // TODO 3：
+
     // 使用 isValidDelay 校验 llmTimeoutMs
     // 异常：Invalid llmTimeoutMs: xxx
     if (!isValidDelay(llmTimeoutMs)) {
         throw new Error(`Invalid llmTimeoutMs: ${llmTimeoutMs}`);
     }
 
-    // TODO 4：
+
     // 使用 isNonNegativeInteger 校验 llmMaxRetries
     // 异常：Invalid llmMaxRetries: xxx
     if (!isNonNegativeInteger(llmMaxRetries)) {
@@ -85,7 +85,7 @@ export function resolveAgentOptions(
 
     }
 
-    // TODO 5：
+
     // 使用 isValidDelay 校验 toolTimeoutMs
     // 异常：Invalid toolTimeoutMs: xxx
     if (!isValidDelay(toolTimeoutMs)) {
@@ -96,7 +96,7 @@ export function resolveAgentOptions(
         throw new TypeError('Invalid param reserveFinalIteration type!');
     }
 
-    // TODO 6：
+
     // 返回归一化后的配置
     return {
         maxIterations,
@@ -109,19 +109,19 @@ export function resolveAgentOptions(
 }
 
 function shouldRetryLLMError(error: unknown): boolean {
-    // TODO 1:
+
     // 判断是否为自研 TimeoutError
     if (error instanceof TimeoutError) {
         return true;
     }
 
-    // TODO 2:
+
     // 判断是否为 SDK APIConnectionError
     if (error instanceof APIConnectionError) {
         return true;
     }
 
-    // TODO 3:
+
     // 判断是否为 SDK APIError
     // 根据 status 决定是否重试
     if (error instanceof APIError) {
@@ -137,7 +137,7 @@ function shouldRetryLLMError(error: unknown): boolean {
     }
 
 
-    // TODO 4:
+
     // 其他未知异常默认不重试
 
     return false;
@@ -170,12 +170,12 @@ export async function completeWithReliability(
             maxRetries: 0,
         };
 
-        // TODO 1:
+
         // 如果不存在 onTextDelta，保持原来的非流式调用
         if (!onTextDelta) {
             return await llm.complete(requestOptions)
         }
-        // TODO 2:
+
         // 否则使用 llm.streamComplete()
         return await llm.streamComplete({
             ...requestOptions,
@@ -187,7 +187,7 @@ export async function completeWithReliability(
                 }
             }
         });
-        // TODO 3:
+
         // 包装 onTextDelta 回调：
         // 检查 internalSignal 是否已取消
         // 忽略空字符串
@@ -204,7 +204,7 @@ export async function completeWithReliability(
         signal: externalSignal,
         shouldRetry: error =>
             !hasEmittedText && shouldRetryLLMError(error)
-        // TODO 4:
+
         // 尚未产生可见正文时，才允许按原策略重试
     });
 }
@@ -232,11 +232,11 @@ export async function executeToolCall(
         activeNames
     } = config;
 
-    // TODO 1：
+
     // 检查 externalSignal
     externalSignal?.throwIfAborted();
 
-    // TODO 2：
+
     // 校验 toolCall.type === 'function'
     // 不支持的类型直接抛出异常
     if (toolCall.type !== 'function') {
@@ -244,7 +244,7 @@ export async function executeToolCall(
     }
 
 
-    // TODO 3：
+
     // 获取 name 和 rawArgs
     // 输出工具调用日志
     const { name, arguments: rawArgs } = toolCall.function;
@@ -259,10 +259,10 @@ export async function executeToolCall(
         if (activeNames !== undefined && !activeNames.has(name)) {
             throw new Error(`Tool is not active: ${name}`);
         }
-        // TODO 4：
+
         // 解析 JSON 参数，声明为 unknown
         const args: unknown = JSON.parse(rawArgs);
-        // TODO 5（本轮重点）：
+
         // 使用 withTimeout 包装 registry.execute
         //
         // withTimeout 的任务函数接收 internalSignal
@@ -278,11 +278,11 @@ export async function executeToolCall(
             signal: externalSignal
         })
 
-        // TODO 6：
+
         // 检查 externalSignal
         externalSignal?.throwIfAborted();
 
-        // TODO 7：
+
         // 序列化工具执行结果
         // 拒绝 undefined 序列化结果
         // 构造成功的 ToolExecutionResult
@@ -298,13 +298,13 @@ export async function executeToolCall(
         content = JSON.stringify(result);
 
     } catch (error) {
-        // TODO 8（本轮重点）：
+
         // 检查 externalSignal 是否取消
         //
         // 注意不是检查 internalSignal
         externalSignal?.throwIfAborted();
 
-        // TODO 9：
+
         // 构造失败的 ToolExecutionResult
         // 序列化赋值给 content
         const result: ToolExecutionResult = {
@@ -314,7 +314,7 @@ export async function executeToolCall(
         content = JSON.stringify(result);
     }
 
-    // TODO 10：
+
     // 返回 Tool Message
     // 保留 tool_call_id
     return {
@@ -339,17 +339,17 @@ export function extractDiscoveredToolNames(
     registry: ToolRegistry,
     content: string
 ): string[] {
-    // TODO 1：使用 JSON.parse 解析 content
+    // 使用 JSON.parse 解析 content
 
-    // TODO 2：使用 safeParse 校验结果结构
+    // 使用 safeParse 校验结果结构
 
-    // TODO 3：校验失败返回空数组
+    // 校验失败返回空数组
 
-    // TODO 4：提取工具名称
+    // 提取工具名称
 
-    // TODO 5：过滤未注册工具并去重
+    // 过滤未注册工具并去重
 
-    // TODO 6：返回结果
+    // 返回结果
     try {
         const data: unknown = JSON.parse(content);
 
@@ -383,12 +383,12 @@ export function createActiveToolSet(
     initialNames?: readonly string[]
 ): ActiveToolSet {
     let toolNames: string[] = [];
-    // TODO 1：未指定 initialNames 时，
+    // 未指定 initialNames 时，
     // 使用所有已注册工具的名称
     if (initialNames === undefined) {
         toolNames = registry.getTools().map(tool => tool.name);
     } else {
-        // TODO 2：指定 initialNames 时，
+        // 指定 initialNames 时，
         // 过滤未注册的工具名称
         for (const name of initialNames) {
             if (registry.get(name)) {
@@ -399,6 +399,6 @@ export function createActiveToolSet(
 
 
 
-    // TODO 3：创建并返回 ActiveToolSet
+    // 创建并返回 ActiveToolSet
     return new ActiveToolSet(toolNames);
 }

@@ -79,7 +79,7 @@ function getPermission(name: string): z.infer<typeof PermissionSchema> {
 }
 
 function checkPermission(state: State): Partial<State> {
-    // TODO 1:
+
     // read_file  -> allow
     // write_file -> review
     // 其他工具   -> deny
@@ -95,7 +95,7 @@ function checkPermission(state: State): Partial<State> {
 }
 
 function routePermission(state: State) {
-    // TODO 2:
+
     // allow  -> executeTool
     // review -> humanApproval
     // deny   -> rejectTool
@@ -117,7 +117,7 @@ function routePermission(state: State) {
 
 function humanApproval(state: State): Partial<State> {
     executionCounts.humanApproval++;
-    // TODO 3:
+
     // 使用 interrupt 请求人工审批
     //
     // payload:
@@ -130,7 +130,7 @@ function humanApproval(state: State): Partial<State> {
         toolCall: state.toolCall
     })
 
-    // TODO 4:
+
     // 使用 DecisionSchema 校验人工决策
     //
     // 返回 decision
@@ -144,7 +144,7 @@ function humanApproval(state: State): Partial<State> {
 }
 
 function routeDecision(state: State) {
-    // TODO 5:
+
     // approve -> executeTool
     // reject  -> rejectTool
     // 其他情况抛出异常
@@ -164,7 +164,7 @@ function executeTool(state: State): Partial<State> {
     if (permission !== getPermission(state.toolCall.name)) {
         throw new Error('Permission mismatch');
     }
-    // TODO 6:
+
     // 防御性权限检查：
     //
     // permission === 'allow'
@@ -187,7 +187,7 @@ function executeTool(state: State): Partial<State> {
 
     toolExecutionCount++;
 
-    // TODO 7:
+
     // 模拟工具成功
     // status: 'executed'
     // result: `Executed: ${state.toolCall.name}`
@@ -201,7 +201,7 @@ function executeTool(state: State): Partial<State> {
 
 function rejectTool(state: State): Partial<State> {
     executionCounts.rejectTool++;
-    // TODO 8:
+
     // status: 'rejected'
     // result: `Rejected: ${state.toolCall.name}`
     // logs: ['Tool rejected']
@@ -225,7 +225,7 @@ type TaskStatus =
 async function hasCheckpoint(taskId: string): Promise<boolean> {
     const config = createConfig(taskId);
 
-    // TODO 1:
+
     // 使用 graph.getStateHistory(config)
     // 通过 for await 判断是否存在历史记录
     // 找到第一条记录即可返回 true
@@ -285,7 +285,7 @@ const databasePath =
 const checkpointer =
     SqliteSaver.fromConnString(databasePath);
 
-// TODO 9:
+
 // 创建 Graph，注册四个节点
 //
 // START -> checkPermission
@@ -356,39 +356,39 @@ async function main() {
 
     switch (mode) {
         case 'start': {
-            // TODO 7:
+
             // 只有 not_found 才允许创建任务
             // 否则抛出 Task already exists
             if (status !== 'not_found') {
                 throw new Error('Task already exists');
             }
 
-            // TODO 8:
+
             // graph.invoke({ toolCall: writeToolCall }, config)
             await graph.invoke({ toolCall: writeToolCall }, config)
             break;
         }
 
         case 'status': {
-            // TODO 9:
+
             // 不调用 graph.invoke
             // 只读取任务状态和快照
             break;
         }
 
         case 'resume': {
-            // TODO 10:
+
             // 只有 waiting_for_human 才允许恢复
             // 其他状态一律抛出异常
             if (status !== 'waiting_for_human') {
                 throw new Error('Invalid status');
             }
 
-            // TODO 11:
+
             // 使用 DecisionSchema.parse(process.argv[4])
             // 在调用 graph.invoke 之前校验审批决定
             const result = DecisionSchema.parse(process.argv[4]);
-            // TODO 12:
+
             // 使用 Command.resume 恢复任务
             await graph.invoke(new Command({
                 resume: result,
@@ -398,7 +398,7 @@ async function main() {
         }
     }
 
-    // TODO 13:
+
     // 输出最终状态
     // 如果任务存在，输出 snapshot.values
     // 展开 snapshot.tasks 中的 interrupts

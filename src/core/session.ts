@@ -13,7 +13,7 @@ export class ChatSession {
         private readonly contextManager?: ContextManager,
 
     ) {
-        // TODO: 初始化 system message
+        // 初始化 system message
         this.messages.push({ role: 'system', content: systemPrompt });
     }
 
@@ -46,49 +46,49 @@ export class ChatSession {
             content,
         };
 
-        // TODO: 构造临时请求上下文
+        // 构造临时请求上下文
         const tempMessages = [...this.messages, userMessage];
 
         const requestMessages = this.prepareMessages(tempMessages);
         const response = await this.llm.chat(requestMessages);
-        // TODO: 成功后提交会话状态
+        // 成功后提交会话状态
         this.messages = [...tempMessages, { role: 'assistant', content: response }];
 
-        // TODO: 返回结果
+        // 返回结果
         return response;
     }
 
     async *streamSend(
         content: string
     ): AsyncGenerator<string> {
-        // TODO: 构造 user message
+        // 构造 user message
         const message: Message = { role: 'user', content };
-        // TODO: 构造临时上下文
+        // 构造临时上下文
         const tempMessages = [...this.messages, message];
         const requestMessages = this.prepareMessages(tempMessages);
 
         let streamContent = '';
-        // TODO: 调用 llm.streamChat()
+        // 调用 llm.streamChat()
         for await (const chunk of this.llm.streamChat(requestMessages)) {
-            // TODO: 累积完整 assistant 回复
+            // 累积完整 assistant 回复
             streamContent += chunk;
 
-            // TODO: 将每个文本片段 yield 给上层
+            // 将每个文本片段 yield 给上层
             yield chunk;
         }
 
 
-        // TODO: 流式响应结束后，提交会话历史
+        // 流式响应结束后，提交会话历史
         this.messages = [...tempMessages, { role: 'assistant', content: streamContent }];
     }
 
     private prepareMessages(
         messages: Message[]
     ): Message[] {
-        // TODO 1:
+
         // 如果存在 contextManager，调用 prepare()
         const contextResult = this.contextManager?.prepare(messages);
-        // TODO 2:
+
         // 输出上下文预算统计
         if (contextResult) {
             console.log(`[Context] Estimated input: ${contextResult.estimatedInputTokens}, removed turns: ${contextResult.removedTurns}`)
@@ -99,12 +99,12 @@ export class ChatSession {
     }
 
     getHistory(): Message[] {
-        // TODO: 返回会话历史
+        // 返回会话历史
         return structuredClone(this.messages);
     }
 
     clear(): void {
-        // TODO: 清空历史，保留 system message
+        // 清空历史，保留 system message
         this.messages = [this.messages[0]!];
     }
 }

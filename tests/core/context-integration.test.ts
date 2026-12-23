@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { ChatCompletionMessage } from 'openai/resources/chat/completions';
-import { AgentRuntime } from '../../src/core/agent.js';
+import { GraphAgentRuntime } from '../../src/core/graph-agent.js';
 import { ChatSession } from '../../src/core/session.js';
 import { ContextManager } from '../../src/core/context-manager.js';
 import type { TokenEstimator } from '../../src/core/token-estimator.js';
@@ -38,7 +38,7 @@ function setup(budget: number) {
         estimateTools: tools => tools.length * 10,
     };
     const context = new ContextManager(estimator, { contextWindow: budget, reservedOutputTokens: 0 });
-    const agent = new AgentRuntime(llm, registry, context);
+    const agent = new GraphAgentRuntime(llm, registry, context);
     const session = new ChatSession(llm, 'system', agent, context);
     const complete = vi.spyOn(llm, 'complete').mockRejectedValue(new Error('Unexpected LLM call'));
     const chat = vi.spyOn(llm, 'chat').mockRejectedValue(new Error('Unexpected chat call'));
@@ -55,7 +55,7 @@ async function collect(generator: AsyncGenerator<string>): Promise<string[]> {
     return chunks;
 }
 
-describe('AgentRuntime context integration', () => {
+describe('GraphAgentRuntime context integration', () => {
     it('recalculates each iteration and preserves full history after trimming', async () => {
         const { agent, context, registry, complete, execute } = setup(60);
         const input = [S, U1, A1, U2];
@@ -202,7 +202,7 @@ describe('ChatSession context integration', () => {
 
     it('keeps ordinary and streaming calls compatible without a manager', async () => {
         const { llm, registry, chat, stream } = setup(30);
-        const session = new ChatSession(llm, 'system', new AgentRuntime(llm, registry));
+        const session = new ChatSession(llm, 'system', new GraphAgentRuntime(llm, registry));
         chat.mockResolvedValueOnce('old answer');
         await session.send('old question');
         stream.mockImplementationOnce(async function* () { yield 'done'; });

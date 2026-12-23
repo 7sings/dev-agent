@@ -17,15 +17,15 @@ export function groupMessages(
     messages: readonly Message[]
 ): GroupedMessages {
 
-    // TODO 1:
+
     // 初始化 systemMessages 和 turns
     const systemMessages: Message[] = [];
     const turns: MessageGroup[] = [];
     let currentTurn: MessageGroup | undefined;
-    // TODO 2:
+
     // 遍历 messages
     for (const msg of messages) {
-        // TODO 3:
+
         // 单独收集开头的 system messages
         if (msg.role === 'system') {
             if (turns.length) {
@@ -33,14 +33,14 @@ export function groupMessages(
             }
             systemMessages.push(msg);
         }
-        // TODO 4:
+
         // 每遇到 user message，创建一个新的 Turn
         else if (msg.role === 'user') {
             currentTurn = { messages: [msg] };
             turns.push(currentTurn);
 
         }
-        // TODO 5:
+
         // assistant / tool message 追加到当前 Turn
         else if (msg.role === 'assistant' || msg.role === 'tool') {
             if (!currentTurn) {
@@ -49,7 +49,7 @@ export function groupMessages(
             currentTurn.messages.push(msg);
         }
 
-        // TODO 6:
+
         // 处理非法消息顺序
         else {
             throw new Error('Invalid message role');
@@ -57,7 +57,7 @@ export function groupMessages(
 
     }
 
-    // TODO 7:
+
     // 返回分组结果
     return {
         systemMessages,
@@ -121,11 +121,11 @@ export class ContextManager {
             maxToolContentLength = 4096,
             maxToolOutputLength = 16384
         } = options;
-        // TODO 1:
+
         // safetyMargin 默认值为 0
 
 
-        // TODO 2:
+
         // 验证配置合法性
         if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) {
             throw new Error('Invalid contextWindow');
@@ -151,7 +151,7 @@ export class ContextManager {
             throw new Error('Invalid context budget configuration');
         }
 
-        // TODO 3:
+
         // 保存规范化后的 options
         this.options = {
             contextWindow,
@@ -166,23 +166,23 @@ export class ContextManager {
         tools: readonly ChatCompletionTool[] = []
     ): ContextBudget {
         const { contextWindow, reservedOutputTokens, safetyMargin } = this.options;
-        // TODO 4:
+
         // 计算 inputBudget
         const inputBudget = contextWindow - reservedOutputTokens - safetyMargin;
-        // TODO 5:
+
         // 使用 estimator.estimateTools 计算 toolTokens
         const toolTokens = this.estimator.estimateTools(tools);
-        // TODO 6:
+
         // 计算 messageBudget
         const messageBudget = inputBudget - toolTokens;
 
-        // TODO 7:
+
         // 如果 messageBudget <= 0，抛出异常
         if (messageBudget <= 0) {
             throw new Error('The message budget is not enough to continue');
         }
 
-        // TODO 8:
+
         // 返回预算计算结果
         return { messageBudget, toolTokens, inputBudget };
     }
@@ -191,22 +191,22 @@ export class ContextManager {
         messages: readonly Message[],
         tools: readonly ChatCompletionTool[] = [],
     ): ContextResult {
-        // TODO 1:
+
         // 调用 calculateBudget(tools)
         // 获取 messageBudget 和 toolTokens
         const { messageBudget, toolTokens } = this.calculateBudget(tools);
-        // TODO 2:
+
         // 调用 groupMessages(messages)
         // 获取 systemMessages 和 turns
         const { systemMessages, turns } = groupMessages(messages);
 
-        // TODO 3:
+
         // 计算 System Messages 的 Token 成本
         const systemMessageTokens = this.estimator.estimateMessages(systemMessages);
         let usedTokens = systemMessageTokens;
         let lastTurnTokens = 0;
 
-        // TODO 4:
+
         // 获取最后一个 Turn（当前任务）
         // 如果存在，将其 Token 成本加入已使用预算
         const lastTurn = turns[turns.length - 1];
@@ -234,14 +234,14 @@ export class ContextManager {
 
         }
 
-        // TODO 5:
+
         // 如果必须保留的消息已经超出 messageBudget
         // 抛出异常
         if (usedTokens > messageBudget) {
             throw new Error('Model context is not enough');
         }
 
-        // TODO 6:
+
         // 从倒数第二个 Turn 开始逆序遍历
         // 计算每个历史 Turn 的成本
         // 如果无法容纳，停止遍历
@@ -260,14 +260,14 @@ export class ContextManager {
             turn!.messages = result.messages;
         }
 
-        // TODO 7:
+
         // 将 System Messages 和保留的 Turns
         // 按原始顺序重新拼接
         const finalMessages = [...systemMessages];
         for (const turn of turns.slice(startIndex)) {
             finalMessages.push(...turn.messages);
         }
-        // TODO 8:
+
         // 返回 ContextResult
         return {
             messages: finalMessages,

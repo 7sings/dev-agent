@@ -82,10 +82,10 @@ const AgentState = new StateSchema({
 type State = typeof AgentState.State;
 
 
-// TODO 1：实现 Mock LLM
+// 实现 Mock LLM
 
 function mockLLM(state: State): ModelResponse {
-    // TODO 1：
+
     // 如果开启 simulateToolError，
     // 并且这是第一次调用模型，
     // 故意返回不存在的 search_files 工具
@@ -99,7 +99,7 @@ function mockLLM(state: State): ModelResponse {
         };
     }
 
-    // TODO 2：
+
     // 通过 observations.some()
     // 判断 search_code 是否已经成功执行
 
@@ -108,7 +108,7 @@ function mockLLM(state: State): ModelResponse {
     );
 
 
-    // TODO 3：
+
     // 判断 read_file 是否已经成功执行
 
     const readSucceeded = state.observations.some(
@@ -149,7 +149,7 @@ function mockLLM(state: State): ModelResponse {
 
 
 
-// TODO 2：实现 callModel 节点
+// 实现 callModel 节点
 function callModel(state: State): Partial<State> {
     // 调用 mockLLM 获取响应
     const response = mockLLM(state);
@@ -174,7 +174,7 @@ function callModel(state: State): Partial<State> {
 function executeTools(state: State): Partial<State> {
     const response = state.response;
 
-    // TODO 1：
+
     // 确保 response 存在，
     // 并且 type === 'tool_call'
     // 否则抛出异常
@@ -184,7 +184,7 @@ function executeTools(state: State): Partial<State> {
 
     const { toolName } = response;
 
-    // TODO 2：
+
     // 根据 toolName 模拟执行结果
     //
     // search_code:
@@ -208,7 +208,7 @@ function executeTools(state: State): Partial<State> {
             isError = true;
     }
 
-    // TODO 3：
+
     // 返回 observations 增量
     // [{ toolName, content }]
     //
@@ -222,7 +222,7 @@ function executeTools(state: State): Partial<State> {
             isError,
         }],
 
-        // TODO：
+
         // 成功：Tool xxx executed
         // 失败：Tool xxx failed
         logs: [`Tool ${toolName} ${isError ? 'failed' : 'executed'}`],
@@ -233,27 +233,27 @@ function executeTools(state: State): Partial<State> {
 type AgentRoute = 'tools' | 'success' | 'exhausted';
 
 function routeAgent(state: State): AgentRoute {
-    // TODO 1：
+
     // response 不存在时抛出异常
     if (!state.response) {
         throw new Error('Response is missing');
     }
 
-    // TODO 2：
+
     // 如果模型返回 final_answer，
     // 进入 success
     if (state.response.type === 'final_answer') {
         return 'success';
     }
 
-    // TODO 3：
+
     // 如果 iterations >= maxIterations，
     // 进入 exhausted
     if (state.iterations >= state.maxIterations) {
         return 'exhausted';
     }
 
-    // TODO 4：
+
     // 否则进入 tools
     return 'tools';
 }
@@ -298,7 +298,7 @@ const graph = new StateGraph(AgentState)
     .addNode('executeTools', executeTools)
     .addNode('finalizeSuccess', finalizeSuccess)
     .addNode('finalizeFailure', finalizeFailure)
-    // TODO：注册四个节点
+    // 注册四个节点
 
     // START -> callModel
     .addEdge(START, 'callModel')

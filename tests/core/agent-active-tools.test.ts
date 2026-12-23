@@ -6,7 +6,6 @@ import {
     vi,
 } from 'vitest';
 
-import { AgentRuntime } from '../../src/core/agent';
 import { LLMClient } from '../../src/core/llm';
 import { ToolRegistry } from '../../src/tools/registry';
 import { createSearchToolsTool } from '../../src/tools/search-tools';
@@ -75,16 +74,7 @@ function createTool(
     };
 }
 
-describe.each([
-    {
-        name: 'Legacy',
-        Runtime: AgentRuntime,
-    },
-    {
-        name: 'Graph',
-        Runtime: GraphAgentRuntime,
-    },
-])('$name Runtime Active Tool Set', ({ Runtime }) => {
+describe('Graph Runtime Active Tool Set', () => {
     let registry: ToolRegistry;
     let llm: LLMClient;
     let agent: AgentRunner;
@@ -121,7 +111,7 @@ describe.each([
                 new Error('Unexpected LLM call')
             );
 
-        agent = new Runtime(llm, registry);
+        agent = new GraphAgentRuntime(llm, registry);
     });
 
     function exposedNames(round: number): string[] {

@@ -98,9 +98,9 @@ export class InMemoryVectorStore<T extends Chunk = Chunk>
         ) {
             return;
         }
-        // TODO 1：创建临时 Map
+        // 创建临时 Map
         const nextChunks = new Map(this.chunks);
-        // TODO 2：删除指定文档下的全部 Chunk
+        // 删除指定文档下的全部 Chunk
         const { removeDocumentIds, chunks } = update;
         const toDelete = new Set(removeDocumentIds);
         for (const [id, entry] of nextChunks) {
@@ -108,11 +108,11 @@ export class InMemoryVectorStore<T extends Chunk = Chunk>
                 nextChunks.delete(id);
             }
         }
-        // TODO 3：确定临时 Store 的向量维度
+        // 确定临时 Store 的向量维度
         let expectedDimension = nextChunks.size === 0
             ? undefined
             : this.dimension;
-        // TODO 4：校验、归一化并添加新 Chunk
+        // 校验、归一化并添加新 Chunk
         for (const entry of chunks) {
             if (expectedDimension === undefined) {
                 expectedDimension = entry.embedding.length;
@@ -127,7 +127,7 @@ export class InMemoryVectorStore<T extends Chunk = Chunk>
             });
         }
 
-        // TODO 5：提交 Map 和 dimension
+        // 提交 Map 和 dimension
         this.chunks = nextChunks;
         this.dimension = expectedDimension;
     }
@@ -155,7 +155,7 @@ export class InMemoryVectorStore<T extends Chunk = Chunk>
     }
 
     exportChunks(): EmbeddedChunk<T>[] {
-        // TODO
+
         const res: EmbeddedChunk<T>[] = [];
         for (const entry of this.chunks.values()) {
             res.push({

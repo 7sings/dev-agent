@@ -99,10 +99,10 @@ try {
     createLoadSkillTool(skills)
   );
 
-  // TODO 1:
+
   // 创建 HeuristicTokenEstimator 实例
   const tokenEstimator = new HeuristicTokenEstimator();
-  // TODO 2:
+
   // 创建 ContextManager 实例
   // 传入 estimator 和预算配置
   const contextManager = new ContextManager(tokenEstimator, {
@@ -115,30 +115,12 @@ try {
 
   const streamingEnabled = process.env.AGENT_STREAM === '1';
 
-  // TODO 1：
-  // 校验 runtimeMode
-  // 只允许 legacy 和 graph
-  //
-  // 非法时抛出：
-  // Invalid AGENT_RUNTIME: xxx
+  // 保留显式 Graph 配置的兼容性，其他 Runtime 均已退役。
   if (runtimeMode !== 'graph') {
     throw new Error(`Invalid AGENT_RUNTIME: ${runtimeMode}`);
   }
-  // TODO 2：
-  // 根据 runtimeMode 创建对应的 Runtime
-  //
-  // 类型统一声明为 AgentRunner
-  //
-  // 两种 Runtime 都传入：
-  // llm
-  // registry
-  // contextManager
+
   const agent: AgentRunner = new GraphAgentRuntime(llm, registry, contextManager);
-  // TODO 3：
-  // 输出启动日志：
-  // [Runtime] legacy
-  // 或
-  // [Runtime] graph
   console.log(`[Runtime] ${runtimeMode}`);
 
   const basePrompt = ['你是一个专业的前端研发助手。',
@@ -182,7 +164,7 @@ try {
       shutdownController.abort();
     })
     rl.on('SIGINT', () => {
-      // TODO:
+
       // 如果当前有任务正在运行
       // 调用 currentController.abort(...)
       if (currentController) {
@@ -195,14 +177,14 @@ try {
 
 
     });
-    // TODO: 打印欢迎信息
+    // 打印欢迎信息
     stdout.write('欢迎使用前端研发助手，请输入你的问题，输入 "/exit" 退出。\n');
-    // TODO: 循环读取用户输入
+    // 循环读取用户输入
     try {
       while (!shutdownController.signal.aborted) {
         const input = (await rl.question('> ', { signal: shutdownController.signal })).trim();
         const command = input.toLowerCase();
-        // TODO: 处理特殊命令
+        // 处理特殊命令
         switch (command) {
           case '/exit':
             stdout.write('再见！\n');

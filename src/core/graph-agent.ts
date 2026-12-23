@@ -69,7 +69,7 @@ type NodeConfig =
     LangGraphRunnableConfig<RuntimeContext>;
 
 const AgentState = new StateSchema({
-    // TODO 1：
+
     // messages: Message[]
     // 使用 ReducedValue
     // 更新时将新消息追加到原数组
@@ -80,7 +80,7 @@ const AgentState = new StateSchema({
                 [...current, ...update],
         }),
 
-    // TODO 2：
+
     // iterations: number
     // 使用 ReducedValue 累加
     // 默认值为 0
@@ -89,7 +89,7 @@ const AgentState = new StateSchema({
             reducer: (current, update) => current + update,
         }),
 
-    // TODO 3：
+
     // toolCalls: number
     // 使用 ReducedValue 累加
     // 默认值为 0
@@ -98,17 +98,17 @@ const AgentState = new StateSchema({
             reducer: (current, update) => current + update,
         }),
 
-    // TODO 4：
+
     // response: ChatCompletionMessage
     // 普通覆盖字段，初始为 undefined
     response: z.custom<ChatCompletionMessage>().optional(),
 
-    // TODO 5：
+
     // maxIterations: number
     // 正整数，默认值为 10
     maxIterations: z.number().int().positive().default(10),
 
-    // TODO 6：
+
     // content: string
     // 可选字段，用来保存最终答案
     content: z.string().optional(),
@@ -152,14 +152,14 @@ export class GraphAgentRuntime implements AgentRunner {
             .addNode('finalizeSuccess', this.finalizeSuccess.bind(this))
             .addNode('finalizeFailure', this.finalizeFailure.bind(this))
 
-            // TODO 1：
+
             // 注册 executeTools
             // 注册 finalizeSuccess
             // 注册 finalizeFailure
 
             .addEdge(START, 'callModel')
 
-            // TODO 2：
+
             // callModel 条件路由：
             //
             // tools   -> executeTools
@@ -169,7 +169,7 @@ export class GraphAgentRuntime implements AgentRunner {
                 'success': 'finalizeSuccess'
             })
 
-            // TODO 3：
+
             // executeTools 条件路由：
             //
             // continue  -> callModel
@@ -179,7 +179,7 @@ export class GraphAgentRuntime implements AgentRunner {
                 'exhausted': 'finalizeFailure',
             })
 
-            // TODO 4：
+
             // 两个 finalize 节点连接 END
             .addEdge('finalizeFailure', END)
             .addEdge('finalizeSuccess', END)
@@ -193,7 +193,7 @@ export class GraphAgentRuntime implements AgentRunner {
         config: NodeConfig,
     ): Promise<Partial<State>> {
         const { context, signal } = config;
-        // TODO 1：
+
         // 获取 config.context
         // 如果不存在，抛出异常
         // 'Missing runtime context'
@@ -201,15 +201,15 @@ export class GraphAgentRuntime implements AgentRunner {
             throw new Error('Missing runtime context');
         }
 
-        // TODO 2：
+
         // 检查 config.signal 是否已取消
         signal?.throwIfAborted();
         const isFinalIteration = state.reserveFinalIteration && state.iterations === state.maxIterations - 1;
-        // TODO 3：
+
         // 输出模型调用轮次
         // [Agent] Iteration N
         console.log(`[Agent] Iteration ${state.iterations + 1}`);
-        // TODO 1：根据 state.activeToolNames
+        // 根据 state.activeToolNames
         // 获取本轮实际暴露的 Tool Schema
         const requestMessages: Message[] = isFinalIteration
             ? [
@@ -230,17 +230,17 @@ export class GraphAgentRuntime implements AgentRunner {
                 .map(tool => tool.function.name)
         );
 
-        // TODO 2：根据 tools 提取工具名称
+        // 根据 tools 提取工具名称
         // 创建本轮执行快照
         const roundToolNames: string[] = tools.filter(tool => tool.type === 'function').map(tool => tool.function.name);
-        // TODO 4：
+
         // 如果 contextManager 存在，
         // 调用 prepare(state.messages, context.tools)
         const contextResult = this.contextManager?.prepare(requestMessages, tools);
         //
         // 获取 contextResult
 
-        // TODO 5：
+
         // 如果 contextResult 存在，
         // 输出 estimatedInputTokens 和 removedTurns
         // 日志格式与旧 Runtime 保持一致
@@ -258,7 +258,7 @@ export class GraphAgentRuntime implements AgentRunner {
             iteration,
         });
 
-        // TODO 6：
+
         // 调用 this.llm.complete()
         //
         // messages: 裁剪后的消息或完整消息
@@ -290,7 +290,7 @@ export class GraphAgentRuntime implements AgentRunner {
             }
         );
 
-        // TODO 7：
+
         // 再次检查取消信号
         signal?.throwIfAborted();
         onEvent?.({
@@ -304,7 +304,7 @@ export class GraphAgentRuntime implements AgentRunner {
             throw new Error('Tool calls are not allowed in final iteration');
         }
 
-        // TODO 8：
+
         // 返回 State 增量
         //
         // messages: 追加 assistantMessage
@@ -333,20 +333,20 @@ export class GraphAgentRuntime implements AgentRunner {
         } = resolveAgentOptions(options);
 
 
-        // TODO 2：
+
         // 检查 signal 是否取消
         signal?.throwIfAborted();
 
-        // TODO 1：创建 ActiveToolSet
+        // 创建 ActiveToolSet
         // 使用 options.initialActiveTools
         const toolSet = createActiveToolSet(
             this.registry,
             options.initialActiveTools
         );
 
-        // TODO 2：获取初始激活名称
+        // 获取初始激活名称
         const activeToolNames = toolSet.list();
-        // TODO 4：
+
         // 计算 recursionLimit
         // maxIterations * 2 + 5
         // 确保计算结果仍为安全整数
@@ -356,7 +356,7 @@ export class GraphAgentRuntime implements AgentRunner {
                 `Invalid recursionLimit: ${recursionLimit}`
             );
         }
-        // TODO 5：
+
         // 调用 this.graph.invoke()
         //
         // 初始 State：
@@ -391,14 +391,14 @@ export class GraphAgentRuntime implements AgentRunner {
 
         signal?.throwIfAborted();
 
-        // TODO 7：
+
         // 校验最终 result.content
         // 如果不存在或为空字符串，
         // 抛出 'No content in assistant message'
         if (!result.content) {
             throw new Error('No content in assistant message');
         }
-        // TODO 8：
+
         // 返回 AgentResult
         //
         // content
@@ -419,18 +419,18 @@ export class GraphAgentRuntime implements AgentRunner {
     ): Promise<Partial<State>> {
         const { context, signal } = config;
 
-        // TODO 1：
+
         // 校验 Runtime Context 存在
         // 否则抛出 Missing runtime context
         if (!context) {
             throw new Error('Missing runtime context');
         }
 
-        // TODO 2：
+
         // 检查取消信号
         signal?.throwIfAborted();
 
-        // TODO 3：
+
         // 从 state.response 获取 tool_calls
         // 如果不存在或者数组为空，
         // 抛出异常：
@@ -450,7 +450,7 @@ export class GraphAgentRuntime implements AgentRunner {
         );
 
         const toolMessages: Message[] = [];
-        // TODO 4：
+
         // 使用 for...of 串行遍历 toolCalls
         //
         // 每次执行前：
@@ -469,28 +469,28 @@ export class GraphAgentRuntime implements AgentRunner {
                 this.registry,
                 toolCall,
                 {
-                    // TODO：
+
                     // timeoutMs 从 Runtime Context 获取
                     timeoutMs: context.toolTimeoutMs,
-                    // TODO：
+
                     // signal 从 NodeConfig 获取
                     signal: config.signal,
                     activeNames
                 },
             );
             signal?.throwIfAborted();
-            // TODO 2：判断是否为 search_tools
+            // 判断是否为 search_tools
             if (toolCall.type === 'function' && toolCall.function.name === 'search_tools') {
                 const discoveryNames = extractDiscoveredToolNames(this.registry, toolMessage.content);
                 activeToolSet.activate(discoveryNames);
             }
-            // TODO 3：提取发现的工具名称
+            // 提取发现的工具名称
 
-            // TODO 4：更新 activeToolSet
+            // 更新 activeToolSet
             toolMessages.push(toolMessage);
         }
 
-        // TODO 5：
+
         // 返回 State 增量
         //
         // messages: 本次产生的所有 Tool Message
@@ -510,21 +510,21 @@ export class GraphAgentRuntime implements AgentRunner {
         state: State,
     ): 'tools' | 'success' {
         const { response } = state;
-        // TODO 1：
+
         // 如果 response 不存在，
         // 抛出异常 'Response is missing'
         if (!response) {
             throw new Error('Response is missing');
         }
 
-        // TODO 2：
+
         // 如果 response.tool_calls 存在且非空，
         // 返回 'tools'
         if (response.tool_calls?.length) {
             return 'tools';
         }
 
-        // TODO 3：
+
         // 否则返回 'success'
         return 'success';
     }
@@ -534,13 +534,13 @@ export class GraphAgentRuntime implements AgentRunner {
         state: State,
     ): 'continue' | 'exhausted' {
         const { iterations, maxIterations } = state;
-        // TODO 1：
+
         // 如果 iterations >= maxIterations，
         // 返回 'exhausted'
         if (iterations >= maxIterations) {
             return 'exhausted';
         }
-        // TODO 2：
+
         // 否则返回 'continue'
         return 'continue';
     }
@@ -550,7 +550,7 @@ export class GraphAgentRuntime implements AgentRunner {
         state: State,
     ): Partial<State> {
         const { response } = state;
-        // TODO 1：
+
         // 检查 state.response?.content
         //
         // 如果不存在或为空字符串，
@@ -560,7 +560,7 @@ export class GraphAgentRuntime implements AgentRunner {
             throw new Error('No content in assistant message');
         }
 
-        // TODO 2：
+
         // 返回 content 字段的更新
         return {
             content: response.content

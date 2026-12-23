@@ -44,8 +44,8 @@ function createServer() {
                 };
                 // 返回正常结果
             } catch (error) {
-                // TODO：判断是否发生取消
-                // TODO：更新 cancelled
+                // 判断是否发生取消
+                // 更新 cancelled
                 if (signal.aborted) {
                     status.cancelled++;
 

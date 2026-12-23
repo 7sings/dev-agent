@@ -30,7 +30,7 @@ const SENSITIVE_FILE_NAMES = new Set([
 export function shouldIgnoreDirectory(
     name: string,
 ): boolean {
-    // TODO
+
 
     return DEFAULT_IGNORED_DIRECTORIES.has(name) || name.startsWith('.');
 }
@@ -38,7 +38,7 @@ export function shouldIgnoreDirectory(
 export function isSensitiveFile(
     filePath: string,
 ): boolean {
-    // TODO
+
     const baseName = basename(filePath).toLowerCase();
     return SENSITIVE_FILE_NAMES.has(baseName) || baseName === '.env' || baseName.startsWith('.env.');
 }
@@ -46,7 +46,7 @@ export function isSensitiveFile(
 export function isSupportedFile(
     filePath: string,
 ): boolean {
-    // TODO
+
     const extName = extname(filePath).toLowerCase();
     return DEFAULT_ALLOWED_EXTENSIONS.has(extName) && !isSensitiveFile(filePath) && !basename(filePath).startsWith('.');
 }

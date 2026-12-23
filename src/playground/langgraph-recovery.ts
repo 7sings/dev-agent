@@ -42,7 +42,7 @@ const executionCounts = {
 function prepare(state: State): Partial<State> {
     executionCounts.prepare++;
 
-    // TODO 1:
+
     // 返回 plan: `Plan for: ${state.input}`
     // logs: ['prepare completed']
     return {
@@ -54,7 +54,7 @@ function prepare(state: State): Partial<State> {
 function execute(state: State): Partial<State> {
     executionCounts.execute++;
 
-    // TODO 2:
+
     // 校验 plan 存在
     if (!state.plan) {
         throw new Error('Plan is required');
@@ -67,14 +67,14 @@ function execute(state: State): Partial<State> {
     //     externalWriteCount
     // );
 
-    // TODO 3:
+
     // 如果 shouldFail 为 true
     // 抛出 Error('Simulated tool failure')
     if (shouldFail) {
         throw new Error('Simulated tool failure');
     }
 
-    // TODO 4:
+
     // 成功时返回：
     // toolResult: `Executed: ${state.plan}`
     // logs: ['execute completed']
@@ -87,12 +87,12 @@ function execute(state: State): Partial<State> {
 function finalize(state: State): Partial<State> {
     executionCounts.finalize++;
 
-    // TODO 5:
+
     // 校验 toolResult 存在
     if (!state.toolResult) {
         throw new Error('Tool result is required');
     }
-    // TODO 6:
+
     // 返回：
     // result: `Final: ${state.toolResult}`
     // logs: ['finalize completed']
@@ -106,7 +106,7 @@ const checkpointer = new MemorySaver();
 
 let externalWriteCount = 0;
 
-// TODO 7:
+
 // 注册三个节点，连接顺序边
 // 编译 Graph，注入 checkpointer
 const graph = new StateGraph(RecoveryState)
@@ -124,7 +124,7 @@ const graph = new StateGraph(RecoveryState)
 //     },
 // };
 
-// TODO 8:
+
 // 使用 try...catch 执行第一次 invoke
 // input: 'Review code'
 // 输出捕获到的异常
@@ -134,7 +134,7 @@ const graph = new StateGraph(RecoveryState)
 //     console.error('Error occurred:', error);
 // }
 
-// TODO 9:
+
 // 使用 getState 查看失败后的快照
 // 输出 values、next、tasks
 // 输出 executionCounts
@@ -143,7 +143,7 @@ const graph = new StateGraph(RecoveryState)
 
 
 
-// TODO 10:
+
 // shouldFail = false
 // 使用 graph.invoke(null, config) 恢复任务
 // 输出最终 State 与 executionCounts

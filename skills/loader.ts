@@ -42,7 +42,7 @@ interface SkillInfo {
 async function assertSkillFile(
     filePath: string
 ): Promise<void> {
-    // TODO
+
 
     const info = await stat(filePath);
 

@@ -16,8 +16,8 @@ import {
 export function decodeText(
     buffer: Uint8Array,
 ): string {
-    // TODO 1: 检查 NUL 字节
-    // TODO 2: 严格 UTF-8 解码
+    // 检查 NUL 字节
+    // 严格 UTF-8 解码
     if (buffer.includes(0)) {
         throw new Error(`The Buffer has NUL byte!`);
     }
@@ -35,7 +35,7 @@ export function decodeText(
 export function computeContentHash(
     buffer: Uint8Array,
 ): string {
-    // TODO: 计算 SHA-256
+    // 计算 SHA-256
 
     const contentHash = createHash('sha256')
         .update(buffer)
@@ -56,7 +56,7 @@ export async function loadDocuments(
     options: LoadOptions = {},
     signal?: AbortSignal,
 ): Promise<CodeDocument[]> {
-    // TODO
+
     signal?.throwIfAborted();
     const { maxFileSize = MAX_FILE_SIZE, maxTotalBytes = MAX_TOTAL_BYTES } = options;
 

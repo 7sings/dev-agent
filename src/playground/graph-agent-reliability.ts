@@ -11,10 +11,6 @@ import type {
     ChatCompletionMessage,
 } from 'openai/resources';
 
-import {
-    AgentRuntime,
-} from '../core/agent.js';
-
 import type {
     AgentRunner,
     AgentOptions,
@@ -112,16 +108,11 @@ class MockLLM extends LLMClient {
     }
 }
 
-// 同一套测试，分别运行两个 Runtime
+// Graph Runtime 可靠性测试
 const factories: {
     name: string;
     create: (llm: LLMClient) => AgentRunner;
 }[] = [
-        {
-            name: 'AgentRuntime',
-            create: llm =>
-                new AgentRuntime(llm, new ToolRegistry()),
-        },
         {
             name: 'GraphAgentRuntime',
             create: llm =>

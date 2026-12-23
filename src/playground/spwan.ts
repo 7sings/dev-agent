@@ -11,17 +11,17 @@ function runRipgrep(
     signal?: AbortSignal
 ): Promise<RipgrepResult> {
     return new Promise((resolve, reject) => {
-        // TODO 1:
+
         // 检查 signal 是否已经取消
         signal?.throwIfAborted();
 
-        // TODO 2:
+
         // 使用 spawn 创建子进程
         // 将 signal 传入 options
         const child = spawn('rg', args, { signal, shell: false });
         let stdout = '';
         let stderr = '';
-        // TODO 3:
+
         // 收集 stdout 和 stderr
         // 注意 UTF-8 编码问题
         child.stdout.setEncoding('utf8');
@@ -36,7 +36,7 @@ function runRipgrep(
             stderr += chunk;
         });
 
-        // TODO 4:
+
         // 监听 error 事件
         child.on('error', (error) => {
             if (signal?.aborted) {
@@ -45,7 +45,7 @@ function runRipgrep(
                 reject(error);
             }
         });
-        // TODO 5:
+
         // 监听 close 事件
         // 区分 exit code 0、1、其他情况
         // 注意取消和 signal 终止的情况

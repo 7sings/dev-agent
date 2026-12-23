@@ -22,7 +22,7 @@ export function buildReport(
     file: string,
     source: string
 ): SubagentReport {
-    // TODO 1:
+
     // 按行扫描 source，找到包含 TODO 的行
     //
     // 每个 TODO 行生成一个 Finding：
@@ -38,18 +38,18 @@ export function buildReport(
         severity: 'info',
         description: item.text.trim()
     }))
-    // TODO 2:
+
     // summary 描述找到多少个 TODO 行
     //
 
     const count = findings.length;
 
     const summary = `Found ${count} TODO ${count === 1 ? 'line' : 'lines'}.`;
-    // TODO 3:
+
     // needsFollowUp = findings.length > 0
     //
     const needsFollowUp = findings.length > 0
-    // TODO 4:
+
     // 使用 SubagentReportSchema.parse()
     // 校验最终输出
     return SubagentReportSchema.parse({
@@ -62,9 +62,9 @@ export function buildReport(
 // const report = buildReport(
 //     'src/index.ts',
 //     `const a = 1;
-// // TODO: validate
+// // validate
 // const b = 2;
-// // TODO: add tests`
+// // add tests`
 // );
 
 // console.log(report);

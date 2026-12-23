@@ -13,7 +13,7 @@ export function cancellableSleep(
     ms: number,
     signal: AbortSignal
 ): Promise<void> {
-    // TODO 1:
+
     // 实现一个可以取消的 sleep
     //
     // 1. 如果 signal 已经 aborted：
@@ -56,7 +56,7 @@ async function runOne(
     task: Task,
     signal: AbortSignal
 ): Promise<string> {
-    // TODO 2:
+
     // 先 await cancellableSleep(...)
     //
     // 如果完成，返回 `${task.id}: completed`
@@ -98,7 +98,7 @@ async function runAll(
 
 const controller = new AbortController();
 
-// TODO 4:
+
 // 调用 runAll
 // 启动后 200ms 调用 controller.abort()
 //

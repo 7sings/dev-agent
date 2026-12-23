@@ -14,7 +14,7 @@ import { getCurrentTimeTool } from '../../src/tools/get-current-time.js';
 import type {
     ChatCompletionMessage,
 } from 'openai/resources/chat/completions';
-import { AgentRuntime } from '../../src/core/agent.js';
+import { GraphAgentRuntime } from '../../src/core/graph-agent.js';
 
 const toolCallMessage: ChatCompletionMessage = {
     role: 'assistant',
@@ -60,7 +60,7 @@ describe('ChatSession.sendWithTools', () => {
 
         registry = new ToolRegistry();
         registry.register(getCurrentTimeTool);
-        const agent = new AgentRuntime(llm, registry);
+        const agent = new GraphAgentRuntime(llm, registry);
 
         session = new ChatSession(
             llm,
@@ -212,7 +212,7 @@ describe('ChatSession.sendWithTools', () => {
 
 describe('ChatSession.setSystemPrompt', () => {
     let llm: LLMClient;
-    let agent: AgentRuntime;
+    let agent: GraphAgentRuntime;
     let session: ChatSession;
 
     const originalPrompt = 'Original system prompt';
@@ -225,7 +225,7 @@ describe('ChatSession.setSystemPrompt', () => {
             model: 'test-model',
         });
 
-        agent = new AgentRuntime(llm, new ToolRegistry());
+        agent = new GraphAgentRuntime(llm, new ToolRegistry());
 
         session = new ChatSession(
             llm,

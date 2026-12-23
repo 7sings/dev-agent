@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 
-import { AgentRuntime } from '../core/agent.js';
 import type {
     AgentOptions,
     AgentResult,
@@ -137,11 +136,6 @@ const factories: {
     name: string;
     create: RuntimeFactory;
 }[] = [
-        {
-            name: 'AgentRuntime',
-            create: (llm, registry) =>
-                new AgentRuntime(llm, registry),
-        },
         {
             name: 'GraphAgentRuntime',
             create: (llm, registry) =>
@@ -319,47 +313,15 @@ async function executeScenario(
     };
 }
 
-async function compare(
+async function runScenario(
     responses: ChatCompletionMessage[],
     options: AgentOptions = {},
 ) {
-    const oldResult = await executeScenario(
-        (llm, registry) => new AgentRuntime(llm, registry),
-        responses,
-        options,
-    );
-
-    const newResult = await executeScenario(
+    return executeScenario(
         (llm, registry) => new GraphAgentRuntime(llm, registry),
         responses,
         options,
     );
-
-    assert.deepEqual(
-        newResult.outcome,
-        oldResult.outcome,
-        'Outcome mismatch',
-    );
-
-    assert.deepEqual(
-        newResult.requests,
-        oldResult.requests,
-        'LLM request trace mismatch',
-    );
-
-    assert.deepEqual(
-        newResult.executions,
-        oldResult.executions,
-        'Tool execution trace mismatch',
-    );
-
-    assert.equal(
-        newResult.timeoutAborts,
-        oldResult.timeoutAborts,
-        'Tool timeout abort count mismatch',
-    );
-
-    return newResult;
 }
 
 function requireSuccess(outcome: Outcome): AgentResult {
@@ -402,14 +364,14 @@ function observations(result: AgentResult) {
     });
 }
 
-console.log('\n🧪 Agent Differential Tests\n');
+console.log('\n🧪 Graph Agent Contract Tests\n');
 
 // ========================================
 // 1. Core Behavior
 // ========================================
 
-await test('Case 1: 直接回答行为一致', async () => {
-    const result = await compare([
+await test('Case 1: 直接回答行为符合契约', async () => {
+    const result = await runScenario([
         assistant('Done'),
     ]);
 
@@ -420,8 +382,8 @@ await test('Case 1: 直接回答行为一致', async () => {
     assert.equal(answer.toolCalls, 0);
 });
 
-await test('Case 2: 单轮工具调用行为一致', async () => {
-    const result = await compare([
+await test('Case 2: 单轮工具调用行为符合契约', async () => {
+    const result = await runScenario([
         assistant(null, [toolCall()]),
         assistant('Done'),
     ]);
@@ -433,8 +395,8 @@ await test('Case 2: 单轮工具调用行为一致', async () => {
     assert.deepEqual(result.executions, ['echo:hello']);
 });
 
-await test('Case 3: 多轮多工具调用行为一致', async () => {
-    const result = await compare([
+await test('Case 3: 多轮多工具调用行为符合契约', async () => {
+    const result = await runScenario([
         assistant(null, [
             toolCall('echo', '{"text":"A"}', 'a'),
             toolCall('echo', '{"text":"B"}', 'b'),
@@ -456,8 +418,8 @@ await test('Case 3: 多轮多工具调用行为一致', async () => {
     );
 });
 
-await test('Case 4: 普通工具异常恢复行为一致', async () => {
-    const result = await compare([
+await test('Case 4: 普通工具异常恢复行为符合契约', async () => {
+    const result = await runScenario([
         assistant(null, [
             toolCall('unknown', '{}', 'a'),
             toolCall('broken', '{}', 'b'),
@@ -481,8 +443,8 @@ await test('Case 4: 普通工具异常恢复行为一致', async () => {
     );
 });
 
-await test('Case 5: 非法参数处理行为一致', async () => {
-    const result = await compare([
+await test('Case 5: 非法参数处理行为符合契约', async () => {
+    const result = await runScenario([
         assistant(null, [
             toolCall('echo', '{invalid', 'a'),
             toolCall('echo', '{"text":123}', 'b'),
@@ -500,8 +462,8 @@ await test('Case 5: 非法参数处理行为一致', async () => {
     assert.equal(result.executions.length, 0);
 });
 
-await test('Case 6: 不可序列化结果处理一致', async () => {
-    const result = await compare([
+await test('Case 6: 不可序列化结果处理符合契约', async () => {
+    const result = await runScenario([
         assistant(null, [
             toolCall('empty_result', '{}', 'a'),
             toolCall('bigint_result', '{}', 'b'),
@@ -522,8 +484,8 @@ await test('Case 6: 不可序列化结果处理一致', async () => {
     );
 });
 
-await test('Case 7: 最后一轮返回答案行为一致', async () => {
-    const result = await compare([
+await test('Case 7: 最后一轮返回答案行为符合契约', async () => {
+    const result = await runScenario([
         assistant(null, [toolCall()]),
         assistant('Done'),
     ], {
@@ -535,8 +497,8 @@ await test('Case 7: 最后一轮返回答案行为一致', async () => {
     assert.equal(answer.iterations, 2);
 });
 
-await test('Case 8: 预算耗尽及工具副作用一致', async () => {
-    const result = await compare([
+await test('Case 8: 预算耗尽及工具副作用符合契约', async () => {
+    const result = await runScenario([
         assistant(null, [
             toolCall('echo', '{"text":"A"}', 'a'),
         ]),
@@ -560,8 +522,8 @@ await test('Case 8: 预算耗尽及工具副作用一致', async () => {
     );
 });
 
-await test('Case 9: 空答案异常一致', async () => {
-    const result = await compare([
+await test('Case 9: 空答案异常符合契约', async () => {
+    const result = await runScenario([
         assistant(null),
     ]);
 
@@ -571,8 +533,8 @@ await test('Case 9: 空答案异常一致', async () => {
     );
 });
 
-await test('Case 10: 非法配置异常一致', async () => {
-    const result = await compare([
+await test('Case 10: 非法配置异常符合契约', async () => {
+    const result = await runScenario([
         assistant('Unexpected'),
     ], {
         toolTimeoutMs: -1,
@@ -591,7 +553,7 @@ await test('Case 10: 非法配置异常一致', async () => {
 // ========================================
 
 await test('Case 11: 工具超时转换为失败消息', async () => {
-    const result = await compare([
+    const result = await runScenario([
         assistant(null, [
             toolCall('slow', '{}'),
         ]),
@@ -617,7 +579,7 @@ await test('Case 11: 工具超时转换为失败消息', async () => {
 });
 
 await test('Case 12: 超时不阻止后续工具执行', async () => {
-    const result = await compare([
+    const result = await runScenario([
         assistant(null, [
             toolCall('echo', '{"text":"A"}', 'a'),
             toolCall('slow', '{}', 'b'),
@@ -653,7 +615,7 @@ await test('Case 12: 超时不阻止后续工具执行', async () => {
 });
 
 await test('Case 13: 工具超时不会自动重试', async () => {
-    const result = await compare([
+    const result = await runScenario([
         assistant(null, [
             toolCall('slow', '{}'),
         ]),
@@ -671,7 +633,7 @@ await test('Case 13: 工具超时不会自动重试', async () => {
 });
 
 await test('Case 14: 多个工具分别拥有超时预算', async () => {
-    const result = await compare([
+    const result = await runScenario([
         assistant(null, [
             toolCall('slow', '{}', 'a'),
             toolCall('slow', '{}', 'b'),

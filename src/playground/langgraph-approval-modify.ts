@@ -79,7 +79,7 @@ type State = typeof ApprovalState.State;
 let toolExecutionCount = 0;
 
 function checkPermission(state: State): Partial<State> {
-    // TODO 1:
+
     // read_file  -> allow
     // write_file -> review
     // 其他工具   -> deny
@@ -96,7 +96,7 @@ function checkPermission(state: State): Partial<State> {
 }
 
 function routePermission(state: State) {
-    // TODO 2:
+
     // allow  -> executeTool
     // review -> humanApproval
     // deny   -> rejectTool
@@ -125,7 +125,7 @@ function humanApproval(state: State): Partial<State> {
 
     const decision = DecisionSchema.parse(answer);
 
-    // TODO 1:
+
     // 根据 decision.type 分别处理
     //
     // approve:
@@ -155,7 +155,7 @@ function humanApproval(state: State): Partial<State> {
 
     }
 
-    // TODO 2:
+
     // 返回 decision、effectiveToolCall
     // logs: [`Decision: ${decision.type}`]
     return {
@@ -167,7 +167,7 @@ function humanApproval(state: State): Partial<State> {
 
 
 function routeDecision(state: State) {
-    // TODO 5:
+
     // approve -> executeTool
     // reject  -> rejectTool
     // 其他情况抛出异常
@@ -193,7 +193,7 @@ function executeTool(state: State): Partial<State> {
         decision,
     } = state;
 
-    // TODO 1:
+
     // 重新计算权限，校验是否与 State 一致
 
     const expectedPermission = getPermission(toolCall.name);
@@ -221,18 +221,18 @@ function executeTool(state: State): Partial<State> {
             ? toolCall
             : effectiveToolCall;
 
-    // TODO 2:
+
     // 校验 candidateToolCall 存在
     if (!candidateToolCall) {
         throw new Error('Invalid tool call, no tool call exist');
     }
-    // TODO 3:
+
     // 校验 id 和 name 与原始请求一致
     if (candidateToolCall.name !== toolCall.name || candidateToolCall.id !== toolCall.id) {
         throw new Error('Invalid tool call id or name!');
     }
     const { name, args } = candidateToolCall;
-    // TODO 4:
+
     // 根据 name 校验 args
     // 使用新的 validatedArgs 变量
     // 不修改 candidateToolCall
@@ -245,7 +245,7 @@ function executeTool(state: State): Partial<State> {
         throw new Error('Invalid tool call name!');
     }
 
-    // TODO 5:
+
     // 构造新的 finalToolCall 对象
     const finalToolCall = {
         ...candidateToolCall,
@@ -253,7 +253,7 @@ function executeTool(state: State): Partial<State> {
     }
     toolExecutionCount++;
 
-    // TODO 6:
+
     // 返回 finalToolCall 作为 effectiveToolCall
     // status、result、logs 保持原来的协议
     return {
@@ -266,7 +266,7 @@ function executeTool(state: State): Partial<State> {
 
 
 function rejectTool(state: State): Partial<State> {
-    // TODO 8:
+
     // status: 'rejected'
     // result: `Rejected: ${state.toolCall.name}`
     // logs: ['Tool rejected']
@@ -294,7 +294,7 @@ function getPermission(
 
 const checkpointer = new MemorySaver();
 
-// TODO 9:
+
 // 创建 Graph，注册四个节点
 //
 // START -> checkPermission
@@ -353,7 +353,7 @@ const unknownToolCall = {
     },
 };
 
-// TODO 10:
+
 // 完成下面四个实验
 // 每个实验使用独立的 thread_id
 // 每次实验前重置 toolExecutionCount
@@ -364,7 +364,7 @@ const unknownToolCall = {
 //     const config = createConfig(taskId);
 //     const result = await graph.invoke({ toolCall }, config);
 //     console.log(result);
-//     // TODO 9:
+
 //     // 使用 getState(config)
 //     // 输出 values、next、tasks
 //     // 观察 tasks 中的 interrupts
@@ -375,7 +375,7 @@ const unknownToolCall = {
 //         tasks: beforeSnapshot.tasks
 //     })
 
-//     // TODO 10:
+
 //     // 使用 new Command({ resume: 'Zeq群' })
 //     // 恢复同一个 Thread
 //     // 输出最终结果、executionCounts
@@ -386,7 +386,7 @@ const unknownToolCall = {
 //         }),
 //             config);
 //         console.log('Recovery Result:', res);
-//         // TODO 11:
+
 //         // 再次 getState(config)
 //         // 确认 next 和 tasks 为空
 

@@ -4,7 +4,7 @@ export function buildSystemPrompt(
     basePrompt: string,
     skills: readonly SkillMetadata[]
 ): string {
-    // TODO
+
     const skillCatalog = skills
         .map(skill =>
             `- ${skill.name}: ${skill.description}`

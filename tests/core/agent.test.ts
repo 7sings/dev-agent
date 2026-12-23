@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { ChatCompletionMessage } from 'openai/resources/chat/completions';
 
-import { AgentRuntime } from '../../src/core/agent.js';
+import { GraphAgentRuntime } from '../../src/core/graph-agent.js';
 import { LLMClient } from '../../src/core/llm.js';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { getCurrentTimeTool } from '../../src/tools/get-current-time.js';
@@ -44,10 +44,10 @@ function createToolCallMessage(
     };
 }
 
-describe('AgentRuntime', () => {
+describe('GraphAgentRuntime', () => {
     let llm: LLMClient;
     let registry: ToolRegistry;
-    let agent: AgentRuntime;
+    let agent: GraphAgentRuntime;
     let messages: Message[];
 
     beforeEach(() => {
@@ -60,7 +60,7 @@ describe('AgentRuntime', () => {
         registry = new ToolRegistry();
         registry.register(getCurrentTimeTool);
 
-        agent = new AgentRuntime(llm, registry);
+        agent = new GraphAgentRuntime(llm, registry);
 
         messages = [
             {
@@ -911,7 +911,7 @@ describe('AgentRuntime', () => {
 
             const prepare = vi.spyOn(contextManager, 'prepare');
 
-            const runtime = new AgentRuntime(
+            const runtime = new GraphAgentRuntime(
                 llm,
                 registry,
                 contextManager,

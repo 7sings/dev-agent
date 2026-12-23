@@ -43,7 +43,7 @@ const WorkflowState = new StateSchema({
 
 type State = typeof WorkflowState.State;
 
-// TODO 1：实现意图分类
+// 实现意图分类
 // 忽略大小写
 // review 优先于 search
 // 默认 chat
@@ -64,7 +64,7 @@ function classifyIntent(state: State) {
     };
 }
 
-// TODO 2：实现路由函数
+// 实现路由函数
 // 检查 intent 是否存在
 // 返回对应的路由标识
 function routeIntent(state: State): Intent {
@@ -75,7 +75,7 @@ function routeIntent(state: State): Intent {
     return state.intent;
 }
 
-// TODO 3：实现三个业务节点
+// 实现三个业务节点
 function codeReview(state: State) {
     // 返回 Review completed
     // 记录日志和执行次数
@@ -106,7 +106,7 @@ function generalChat(state: State) {
     }
 }
 
-// TODO 4：构建 Graph
+// 构建 Graph
 const graph = new StateGraph(WorkflowState)
     .addNode('classifyIntent', classifyIntent)
     .addNode('codeReview', codeReview)

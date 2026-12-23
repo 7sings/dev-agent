@@ -2,7 +2,7 @@ function searchRange(
     nums: number[],
     target: number,
 ): number[] {
-    // TODO
+
     if (nums.length === 0) {
         return [-1, -1];
     }
@@ -13,7 +13,7 @@ function searchRange(
         n: number,
         predicate: (index: number) => boolean,
     ): number {
-        // TODO
+
         let left = 0, right = n - 1;
 
         while (left <= right) {

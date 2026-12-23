@@ -11,37 +11,37 @@ export class ToolRegistry {
     }
 
     get(name: string): Tool | undefined {
-        // TODO: 根据名称获取工具
+        // 根据名称获取工具
         return this.tools.get(name);
     }
 
     getSchemas(
         names?: readonly string[]
     ): ChatCompletionTool[] {
-        // TODO 1：未传入 names 时，保持原有行为
+        // 未传入 names 时，保持原有行为
         if (names === undefined) {
             return this.getTools().map(tool => tool.schema);
         }
         if (!names.length) {
             return [];
         }
-        // TODO 2：传入 names 时，按名称查找对应工具
+        // 传入 names 时，按名称查找对应工具
         const added = new Set<string>();
         const res: ChatCompletionTool[] = [];
         for (const name of names) {
             const tool = this.tools.get(name);
-            // TODO 4：对重复名称去重
+            // 对重复名称去重
             if (added.has(name)) {
                 continue;
             }
-            // TODO 3：跳过不存在的工具
+            // 跳过不存在的工具
             if (!tool) {
                 continue;
             }
             res.push(tool.schema);
             added.add(name);
         }
-        // TODO 5：返回对应的 Schema
+        // 返回对应的 Schema
         return res;
     }
 
@@ -51,13 +51,13 @@ export class ToolRegistry {
         signal?: AbortSignal
     ): Promise<unknown> {
         signal?.throwIfAborted();
-        // TODO: 查找工具
+        // 查找工具
         const tool = this.tools.get(name);
-        // TODO: 处理工具不存在的情况
+        // 处理工具不存在的情况
         if (!tool) {
             throw new Error(`Tool with name "${name}" is not registered.`);
         }
-        // TODO: 执行工具并返回结果
+        // 执行工具并返回结果
         return tool.execute(args, signal);
     }
 

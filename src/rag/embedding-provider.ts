@@ -18,14 +18,14 @@ export class OpenAIEmbeddingProvider
     private readonly model: string;
 
     constructor(config: OpenAIEmbeddingConfig) {
-        // TODO
+
         const { apiKey, baseURL, model } = config;
-        // TODO: 初始化 SDK
+        // 初始化 SDK
         this.client = new OpenAI({
             apiKey,
             baseURL,
         });
-        // TODO: 保存模型名称
+        // 保存模型名称
         this.model = model;
     }
     /**
@@ -39,7 +39,7 @@ export class OpenAIEmbeddingProvider
     ): Promise<number[][]> {
         signal?.throwIfAborted();
 
-        // TODO
+
         const len = texts.length;
         if (!len) {
             return [];

@@ -66,7 +66,7 @@ export async function runEvaluationSuite(
 ): Promise<EvaluationRun[]> {
     const { signal } = options;
     signal?.throwIfAborted();
-    // TODO
+
     const res: EvaluationRun[] = [];
     for (const evaluationCase of cases) {
         signal?.throwIfAborted();

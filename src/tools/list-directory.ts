@@ -15,7 +15,7 @@ export const listDirectoryTool = defineTool({
         const { path } = args;
         signal?.throwIfAborted();
         try {
-            // TODO 3: 读取目录
+            // 读取目录
             const safePath = await resolveSafePath(path);
             signal?.throwIfAborted();
 
@@ -24,7 +24,7 @@ export const listDirectoryTool = defineTool({
             });
             signal?.throwIfAborted();
 
-            // TODO 4: 返回结构化数据
+            // 返回结构化数据
             return entries.map(entry => ({
                 name: entry.name,
                 type: entry.isDirectory()

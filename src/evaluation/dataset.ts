@@ -10,7 +10,7 @@ import {
 export function createEvaluationCases(
     systemPrompt: string,
 ): EvaluationCase[] {
-    // TODO
+
     return [
         {
             id: 'direct-answer',
@@ -36,7 +36,7 @@ export function createEvaluationCases(
                                 reason: '预期答案为 42',
                             },
                 },
-                // TODO：检查没有发起工具调用
+                // 检查没有发起工具调用
                 {
                     name: '未发起工具调用',
                     evaluate: output => {

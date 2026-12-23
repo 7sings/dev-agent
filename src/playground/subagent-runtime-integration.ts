@@ -175,12 +175,12 @@ parentRegistry.register(searchTool);
 // Part 4: Build Child Runtime
 // ========================================
 
-// TODO 1:
+
 // 使用 createScopedRegistry 创建 childRegistry
 // 仅允许 search_code
 const childRegistry = createScopedRegistry(parentRegistry, ['search_code']);
 
-// TODO 2:
+
 // 创建 childRuntime
 // 使用 childModel.llm 和 childRegistry
 const childRuntime = new GraphAgentRuntime(childModel.llm, childRegistry);
@@ -189,7 +189,7 @@ const childRuntime = new GraphAgentRuntime(childModel.llm, childRegistry);
 // ========================================
 
 
-// TODO 3:
+
 // 调用 createSubagentTool
 //
 // name: delegate_review
@@ -215,14 +215,14 @@ const subagentTool = createSubagentTool({
     }
 });
 
-// TODO 4:
+
 // 将 delegate_review 注册到 parentRegistry
 parentRegistry.register(subagentTool);
 // ========================================
 // Part 6: Build and Run Parent Runtime
 // ========================================
 
-// TODO 5:
+
 // 创建 parentRuntime
 // 使用 parentModel.llm 和 parentRegistry
 const parentRuntime = new GraphAgentRuntime(parentModel.llm, parentRegistry);
@@ -238,7 +238,7 @@ const input: Message[] = [
     },
 ];
 
-// TODO 6:
+
 // 调用 parentRuntime.run(input, options)
 //
 // maxIterations: 3

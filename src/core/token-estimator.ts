@@ -27,7 +27,7 @@ export class HeuristicTokenEstimator implements TokenEstimator {
 
     estimateText(text: string): number {
         let tokenNums = 0;
-        // TODO 1:
+
         // 遍历 Unicode 码点
         for (const c of text) {
             if (isASCII(c)) {
@@ -43,7 +43,7 @@ export class HeuristicTokenEstimator implements TokenEstimator {
     }
 
     estimateMessage(message: Message): number {
-        // TODO 2:
+
         // 序列化完整 Message
         const serializedMsg = JSON.stringify(message);
         // 调用 estimateText
@@ -53,7 +53,7 @@ export class HeuristicTokenEstimator implements TokenEstimator {
     }
 
     estimateMessages(messages: readonly Message[]): number {
-        // TODO 3:
+
         // 累加每条 Message 的估算结果
         let totalTokenNums = 0;
         for (const msg of messages) {
@@ -63,7 +63,7 @@ export class HeuristicTokenEstimator implements TokenEstimator {
     }
 
     estimateTools(tools: readonly ChatCompletionTool[]): number {
-        // TODO 4:
+
         // 空数组返回 0
         if (!tools.length) {
             return 0;

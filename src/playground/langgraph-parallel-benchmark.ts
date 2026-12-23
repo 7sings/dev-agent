@@ -26,7 +26,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function runOne(input: Task) {
-    // TODO 1:
+
     // 先 await sleep(input.delayMs)
     //
     // 再调用 subagentGraph.invoke()
@@ -53,7 +53,7 @@ async function runOne(input: Task) {
 }
 
 async function runSequential(inputs: Task[]) {
-    // TODO 2:
+
     // 使用 for...of + await
     // 顺序执行每个 runOne
     // 返回所有结果
@@ -66,7 +66,7 @@ async function runSequential(inputs: Task[]) {
 }
 
 async function runConcurrent(inputs: Task[]) {
-    // TODO 3:
+
     // 使用 Promise.all
     // 同时运行所有 runOne
     // 返回所有结果
@@ -91,7 +91,7 @@ async function measure<T>(
     return elapsedMs;
 }
 
-// TODO 4:
+
 // 分别测量串行和并发执行
 //
 const sequentialMs = await measure('runSequential', () => runSequential(tasks));

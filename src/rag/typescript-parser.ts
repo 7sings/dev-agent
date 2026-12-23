@@ -11,12 +11,12 @@ export class TypeScriptParser implements CodeParser {
         content: string,
         filePath: string,
     ): Promise<CodeSpan[]> {
-        // TODO 1: 根据扩展名确定 ScriptKind
+        // 根据扩展名确定 ScriptKind
         const scriptKind = this.getScriptKind(filePath);
         if (scriptKind === undefined) {
             return [];
         }
-        // TODO 2: 解析源码
+        // 解析源码
         const sourceFile = ts.createSourceFile(
             filePath,
             content,
@@ -25,7 +25,7 @@ export class TypeScriptParser implements CodeParser {
             scriptKind,
         );
 
-        // TODO 3: 提取顶层语句的源码区间
+        // 提取顶层语句的源码区间
         return sourceFile.statements.map((statement) => ({
             start: statement.getFullStart(),
             end: statement.getEnd(),

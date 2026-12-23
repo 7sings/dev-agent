@@ -40,7 +40,7 @@ const executionCounts = {
 function prepare(state: State): Partial<State> {
     executionCounts.prepare++;
 
-    // TODO 1:
+
     // 返回 question: 'What is your name?'
     // logs: ['prepare completed']
     return {
@@ -54,12 +54,12 @@ function askHuman(state: State): Partial<State> {
 
     console.log('[askHuman] Before interrupt');
 
-    // TODO 2:
+
     // 校验 question 是否存在
     if (!state.question) {
         throw new Error('question missing');
     }
-    // TODO 3:
+
     // 使用 interrupt 请求人工输入
     // 传入对象：
     // {
@@ -78,12 +78,12 @@ function askHuman(state: State): Partial<State> {
 
     console.log('[askHuman] After interrupt');
 
-    // TODO 4:
+
     // 使用 Zod 校验 answer 为非空白字符串
     // z.string().trim().min(1).parse(...)
     const name = z.string().trim().min(1).parse(answer);
 
-    // TODO 5:
+
     // 返回 name 和 logs: ['askHuman completed']
     return {
         name,
@@ -94,7 +94,7 @@ function askHuman(state: State): Partial<State> {
 function finalize(state: State): Partial<State> {
     executionCounts.finalize++;
 
-    // TODO 6:
+
     // 校验 name 存在
     // 返回 result: `Hello, ${state.name}!`
     // logs: ['finalize completed']
@@ -111,7 +111,7 @@ function finalize(state: State): Partial<State> {
 
 const checkpointer = new MemorySaver();
 
-// TODO 7:
+
 // 创建并编译 Graph
 // START -> prepare -> askHuman -> finalize -> END
 const graph = new StateGraph(InterruptState)

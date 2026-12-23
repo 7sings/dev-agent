@@ -23,7 +23,7 @@ export class Retriever {
         options: ChunkOptions,
         signal?: AbortSignal,
     ): Promise<number> {
-        // TODO
+
         signal?.throwIfAborted();
         const { chunkSize, overlap } = ChunkOptionsSchema.parse(options);
 
@@ -75,24 +75,24 @@ export class Retriever {
         topK: number,
         signal?: AbortSignal,
     ): Promise<SearchResult[]> {
-        // TODO
+
 
 
         return retrieveChunks(this.embeddingProvider, this.vectorStore, query, topK, signal);
     }
 
     removeDocument(documentId: string): number {
-        // TODO
+
         return this.vectorStore.removeDocument(documentId);
     }
 
     clear(): void {
-        // TODO
+
         this.vectorStore.clear();
     }
 
     get size(): number {
-        // TODO
+
         return this.vectorStore.size;
     }
 }
@@ -104,7 +104,7 @@ export async function retrieveChunks<T extends Chunk>(
     topK: number,
     signal?: AbortSignal,
 ): Promise<SearchResult<T>[]> {
-    // TODO
+
     signal?.throwIfAborted();
 
     if (typeof query !== 'string' || !/\S+/.test(query)) {

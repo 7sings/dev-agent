@@ -21,7 +21,7 @@ export function pruneToolResults(
     messages: readonly Message[],
     maxContentLength: number,
 ): ToolResultPruneResult {
-    // TODO
+
     if (!isNonNegativeInteger(maxContentLength)) {
         throw new Error(`Invalid max content length: ${maxContentLength}`);
     }

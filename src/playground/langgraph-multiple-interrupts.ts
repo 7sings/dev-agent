@@ -38,7 +38,7 @@ function collectInformation(
 
     executionCounts.beforeName++;
 
-    // TODO 1:
+
     // 使用 interrupt 请求姓名
     // payload:
     // { type: 'name', question: 'What is your name?' }
@@ -51,12 +51,12 @@ function collectInformation(
 
     executionCounts.afterName++;
 
-    // TODO 2:
+
     // 打印获得的 name
     console.log(`Interrupted name: ${name}`);
     executionCounts.beforeAge++;
 
-    // TODO 3:
+
     // 使用 interrupt 请求年龄
     // payload:
     // { type: 'age', question: 'How old are you?' }
@@ -65,13 +65,13 @@ function collectInformation(
     const age = z.int().min(0).max(150).parse(interrupt({ type: 'age', question: 'How old are you?' }));
     executionCounts.afterAge++;
 
-    // TODO 4:
+
     // 打印获得的 age
     console.log(`Interrupted age: ${age}`);
 
     executionCounts.completed++;
 
-    // TODO 5:
+
     // 返回 name、age
     // result: `${name} is ${age} years old`
     return {
@@ -82,7 +82,7 @@ function collectInformation(
 
 const checkpointer = new MemorySaver();
 
-// TODO 6:
+
 // 创建单节点 Graph
 // START -> collectInformation -> END
 const graph = new StateGraph(InformationState)
@@ -128,7 +128,7 @@ async function experiment(
     currentIndex++;
 }
 
-// TODO 7:
+
 // 第一次 invoke
 // 输入 { input: 'Collect information' }
 //
@@ -137,7 +137,7 @@ async function experiment(
 // await experiment('Collect information')
 
 
-// // TODO 8:
+
 // // 第二次 invoke
 // // new Command({ resume: 'Alice' })
 // //
@@ -146,7 +146,7 @@ async function experiment(
 // await experiment('Alice', true);
 
 
-// // TODO 9:
+
 // // 第三次 invoke
 // // new Command({ resume: 28 })
 // //

@@ -3,7 +3,7 @@ import type { EvaluationCheck } from './types.js';
 export function requireContent(
     expected: string,
 ): EvaluationCheck {
-    // TODO
+
 
     return {
         name: 'requireContent',
@@ -27,7 +27,7 @@ export function requireContent(
 export function requireToolCall(
     toolName: string,
 ): EvaluationCheck {
-    // TODO
+
     return {
         name: `requireToolCall(${toolName})`,
         evaluate: result => {
@@ -49,7 +49,7 @@ export function requireToolCall(
 export function requireSuccessfulToolCall(
     toolName: string,
 ): EvaluationCheck {
-    // TODO
+
     return {
         name: 'requireSuccessfulToolCall',
         evaluate: result => {
@@ -99,7 +99,7 @@ export function requireSuccessfulToolCall(
 export function requireToolSequence(
     toolNames: readonly string[],
 ): EvaluationCheck {
-    // TODO
+
     if (!toolNames.length) {
         throw new Error(`Invalid tool call sequence!`);
     }

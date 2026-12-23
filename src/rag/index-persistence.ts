@@ -25,7 +25,7 @@ export async function saveIndexSnapshot(
     const serializedSnapshot = JSON.stringify(snapshot);
 
     const tempDir = await mkdtemp(path.join(parentDir, '.index-'))
-    // TODO
+
     try {
         signal?.throwIfAborted();
 
@@ -101,7 +101,7 @@ export async function loadIndexSnapshot(
     filePath: string,
     signal?: AbortSignal,
 ): Promise<IndexSnapshot> {
-    // TODO
+
     signal?.throwIfAborted();
     const raw = await readFile(path.resolve(filePath), {
         encoding: 'utf-8',

@@ -45,7 +45,7 @@ type State = typeof WorkflowState.State;
 type Route = 'retry' | 'success' | 'exhausted';
 
 
-// TODO 1：执行一次任务
+// 执行一次任务
 function executeTask(state: State): Partial<State> {
     // 计算本次尝试的序号
     const attemptNumber = state.attempts + 1;
@@ -60,7 +60,7 @@ function executeTask(state: State): Partial<State> {
 }
 
 
-// TODO 2：决定是否继续执行
+// 决定是否继续执行
 function routeNext(state: State): Route {
     // 如果任务成功，返回 success
     if (state.status === 'success') {
@@ -76,7 +76,7 @@ function routeNext(state: State): Route {
 }
 
 
-// TODO 3：成功收尾
+// 成功收尾
 function finalizeSuccess(state: State) {
     // result: Task succeeded after N attempts
     // logs: ['finalizeSuccess executed']
@@ -87,7 +87,7 @@ function finalizeSuccess(state: State) {
 }
 
 
-// TODO 4：失败收尾
+// 失败收尾
 function finalizeFailure(state: State): Partial<State> {
     // result: Task failed after N attempts
 
@@ -100,7 +100,7 @@ function finalizeFailure(state: State): Partial<State> {
 }
 
 
-// TODO 5：构建具有循环的 Graph
+// 构建具有循环的 Graph
 const graph = new StateGraph(WorkflowState)
     // 注册三个 Node
     .addNode('executeTask', executeTask)

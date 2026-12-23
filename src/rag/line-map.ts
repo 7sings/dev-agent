@@ -1,7 +1,7 @@
 export function buildLineStarts(
     content: string,
 ): number[] {
-    // TODO: 构建每一行的起始偏移量
+    // 构建每一行的起始偏移量
     const lineStarts: number[] = [0];
 
     let i = 0;

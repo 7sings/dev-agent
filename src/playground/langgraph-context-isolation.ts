@@ -31,7 +31,7 @@ function contextChars(messages: Message[]): number {
 // ==============================
 
 function buildSharedContext(): Message[] {
-    // TODO 1:
+
     // 返回完整的消息数组：
     //
     // system: You are a code review assistant.
@@ -76,7 +76,7 @@ function buildIsolatedContext(): {
     supervisorMessages: Message[];
     subagentMessages: Message[][];
 } {
-    // TODO 2:
+
     // 创建 supervisorMessages：
     //
     // system: You are a supervisor.
@@ -101,7 +101,7 @@ function buildIsolatedContext(): {
     ];
 
     //
-    // TODO 3:
+
     // 对每个 toolResult 创建一个独立的
     // Subagent 消息数组：
     //
@@ -148,7 +148,7 @@ function buildIsolatedContext(): {
 // Measurement
 // ==============================
 
-// TODO 4:
+
 // 构造两种 Strategy
 //
 const sharedContextChars = contextChars(buildSharedContext());
@@ -168,13 +168,13 @@ for (const subagentMessage of subagentMessages) {
 const supervisorReductionRate = 1 - isolatedSupervisorChars / sharedContextChars;
 
 console.log(`supervisorReductionRate is: ${supervisorReductionRate}`);
-// TODO 5:
+
 // 分别统计：
 // sharedContextChars
 // isolatedSupervisorChars
 // subagentContextChars（每个子 Agent）
 //
-// TODO 6:
+
 // 计算：
 // supervisorReductionRate
 // = 1 - isolatedSupervisorChars / sharedContextChars

@@ -22,7 +22,7 @@ export function evaluateResult(
     evaluationCase: EvaluationCase,
     output: AgentResult,
 ): CompletedEvaluation {
-    // TODO
+
     const { checks, id } = evaluationCase;
     if (!checks.length) {
         throw new Error(`Invalid evaluation case, checks not found!`);

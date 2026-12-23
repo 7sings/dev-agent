@@ -13,7 +13,7 @@ import { z } from 'zod';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 
-// TODO 1:
+
 // 定义共享 State Schema
 const WorkflowState = new StateSchema({
     input: z.string(),
@@ -25,7 +25,7 @@ const WorkflowState = new StateSchema({
         z.array(z.string()).default(() => []),
         {
             reducer: (current, update) => {
-                // TODO 1：实现日志累加
+                // 实现日志累加
                 return [...current, ...update];
             },
         }
@@ -35,7 +35,7 @@ const WorkflowState = new StateSchema({
         z.number().default(0),
         {
             reducer: (current, update) => {
-                // TODO 2：实现执行次数累加
+                // 实现执行次数累加
                 return current + update;
             },
         }
@@ -43,7 +43,7 @@ const WorkflowState = new StateSchema({
 });
 
 
-// TODO 2:
+
 // 实现 normalize 节点
 // 去除首尾空格并转为小写
 function normalize(state: typeof WorkflowState.State) {
@@ -56,7 +56,7 @@ function normalize(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 3:
+
 // 实现 analyze 节点
 // 统计字符数（包含中间空格）
 // 统计单词数（连续空白作为分隔符）
@@ -76,7 +76,7 @@ function analyze(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 4:
+
 // 实现 summarize 节点
 // 输出 Characters: 15, Words: 2
 function summarize(state: typeof WorkflowState.State) {
@@ -94,7 +94,7 @@ function summarize(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 5:
+
 // 使用 addNode 注册三个节点
 // 使用 addEdge 串联执行流程
 // START -> normalize -> analyze -> summarize -> END
@@ -110,7 +110,7 @@ const graph = new StateGraph(WorkflowState).addNode('normalize', normalize)
     .compile();
 
 
-// TODO 6:
+
 // 执行 Graph
 // const result = await graph.invoke({
 //     input: '   Hello LangGraph   ',

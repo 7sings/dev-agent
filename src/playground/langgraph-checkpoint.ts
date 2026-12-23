@@ -13,7 +13,7 @@ import { z } from 'zod';
 const CounterState = new StateSchema({
     amount: z.number().int(),
 
-    // TODO 1:
+
     // count: number
     // ReducedValue 累加，默认值为 0
     count: new ReducedValue(
@@ -22,7 +22,7 @@ const CounterState = new StateSchema({
             reducer: (current, update) => current + update,
         }
     ),
-    // TODO 2:
+
     // logs: string[]
     // ReducedValue 数组追加，默认值为 []
     logs: new ReducedValue(
@@ -32,7 +32,7 @@ const CounterState = new StateSchema({
         }
     ),
 
-    // TODO 3:
+
     // executions: number
     // ReducedValue 累加，默认值为 0
     executions: new ReducedValue(
@@ -46,7 +46,7 @@ const CounterState = new StateSchema({
 type State = typeof CounterState.State;
 
 function increment(state: State): Partial<State> {
-    // TODO 4:
+
     // 计算本次更新后的 count
     //
     // 日志格式：
@@ -54,7 +54,7 @@ function increment(state: State): Partial<State> {
     const newCount = state.count + state.amount;
     const newLog = `Increment: ${state.count} + ${state.amount} = ${newCount}`;
 
-    // TODO 5:
+
     // 返回 State 增量
     //
     // count: 本次 amount
@@ -69,7 +69,7 @@ function increment(state: State): Partial<State> {
 
 const checkpointer = new MemorySaver();
 
-// // TODO 6:
+
 // // 创建 StateGraph
 // // 注册 increment
 // // START -> increment -> END
@@ -79,7 +79,7 @@ const graph = new StateGraph(CounterState)
     .addEdge(START, 'increment')
     .addEdge('increment', END)
     .compile({ checkpointer });
-// // TODO 7:
+
 // // 构造 Thread A 和 Thread B 的 config
 // //
 // // configurable: {
@@ -97,7 +97,7 @@ const graph = new StateGraph(CounterState)
 //     }
 // };
 
-// // TODO 8:
+
 // // 按照下面的实验顺序调用 graph.invoke()
 // // 输出每次调用后的 State
 
@@ -122,17 +122,17 @@ const graph = new StateGraph(CounterState)
 
 // console.log('\n===== Latest State =====\n');
 
-// // TODO 1:
+
 // // 使用 graph.getState 获取 Thread A 的最新快照
 // const latestStateA = await graph.getState(threadAConfig);
 // console.log('Thread A Latest State:', latestStateA);
 
-// // TODO 2:
+
 // // 使用 graph.getState 获取 Thread B 的最新快照
 // const latestStateB = await graph.getState(threadBConfig);
 // console.log('Thread B Latest State:', latestStateB);
 
-// // TODO 3:
+
 // // 分别输出以下字段：
 // //
 // // values
@@ -149,15 +149,15 @@ const graph = new StateGraph(CounterState)
 
 // let checkpointCount = 0;
 
-// // TODO 1:
+
 // // 使用 for await...of 遍历
 // // graph.getStateHistory(threadAConfig)
 // for await (const snapshot of graph.getStateHistory(threadAConfig)) {
 
-//     // TODO 2:
+
 //     // 每次遍历增加 checkpointCount
 //     checkpointCount++;
-//     //// TODO 3:
+
 //     //  输出以下信息：
 //     //
 //     // checkpointId:

@@ -60,7 +60,7 @@ type State = typeof ApprovalState.State;
 let toolExecutionCount = 0;
 
 function checkPermission(state: State): Partial<State> {
-    // TODO 1:
+
     // read_file  -> allow
     // write_file -> review
     // 其他工具   -> deny
@@ -83,7 +83,7 @@ function checkPermission(state: State): Partial<State> {
 }
 
 function routePermission(state: State) {
-    // TODO 2:
+
     // allow  -> executeTool
     // review -> humanApproval
     // deny   -> rejectTool
@@ -104,7 +104,7 @@ function routePermission(state: State) {
 }
 
 function humanApproval(state: State): Partial<State> {
-    // TODO 3:
+
     // 使用 interrupt 请求人工审批
     //
     // payload:
@@ -117,7 +117,7 @@ function humanApproval(state: State): Partial<State> {
         toolCall: state.toolCall
     })
 
-    // TODO 4:
+
     // 使用 DecisionSchema 校验人工决策
     //
     // 返回 decision
@@ -131,7 +131,7 @@ function humanApproval(state: State): Partial<State> {
 }
 
 function routeDecision(state: State) {
-    // TODO 5:
+
     // approve -> executeTool
     // reject  -> rejectTool
     // 其他情况抛出异常
@@ -147,7 +147,7 @@ function routeDecision(state: State) {
 
 function executeTool(state: State): Partial<State> {
     const { permission, decision } = state;
-    // TODO 6:
+
     // 防御性权限检查：
     //
     // permission === 'allow'
@@ -170,7 +170,7 @@ function executeTool(state: State): Partial<State> {
 
     toolExecutionCount++;
 
-    // TODO 7:
+
     // 模拟工具成功
     // status: 'executed'
     // result: `Executed: ${state.toolCall.name}`
@@ -183,7 +183,7 @@ function executeTool(state: State): Partial<State> {
 }
 
 function rejectTool(state: State): Partial<State> {
-    // TODO 8:
+
     // status: 'rejected'
     // result: `Rejected: ${state.toolCall.name}`
     // logs: ['Tool rejected']
@@ -196,7 +196,7 @@ function rejectTool(state: State): Partial<State> {
 
 const checkpointer = new MemorySaver();
 
-// TODO 9:
+
 // 创建 Graph，注册四个节点
 //
 // START -> checkPermission
@@ -255,7 +255,7 @@ const unknownToolCall = {
     },
 };
 
-// TODO 10:
+
 // 完成下面四个实验
 // 每个实验使用独立的 thread_id
 // 每次实验前重置 toolExecutionCount
@@ -266,7 +266,7 @@ async function experiment(toolCall: z.infer<typeof ToolCallSchema>, taskId: stri
     const config = createConfig(taskId);
     const result = await graph.invoke({ toolCall }, config);
     console.log(result);
-    // TODO 9:
+
     // 使用 getState(config)
     // 输出 values、next、tasks
     // 观察 tasks 中的 interrupts
@@ -277,7 +277,7 @@ async function experiment(toolCall: z.infer<typeof ToolCallSchema>, taskId: stri
         tasks: beforeSnapshot.tasks
     })
 
-    // TODO 10:
+
     // 使用 new Command({ resume: 'Zeq群' })
     // 恢复同一个 Thread
     // 输出最终结果、executionCounts
@@ -288,7 +288,7 @@ async function experiment(toolCall: z.infer<typeof ToolCallSchema>, taskId: stri
         }),
             config);
         console.log('Recovery Result:', res);
-        // TODO 11:
+
         // 再次 getState(config)
         // 确认 next 和 tasks 为空
 

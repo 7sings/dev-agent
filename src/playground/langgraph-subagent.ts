@@ -106,7 +106,7 @@ function executeTool(
     state: SubagentStateType
 ): Partial<SubagentStateType> {
     const { requestedTool, code } = state;
-    // TODO 2:
+
     // 校验 requestedTool === 'count_todos'
     //
     // 统计 state.code 中包含 TODO 的行数
@@ -140,7 +140,7 @@ function executeTool(
 function routeModel(
     state: SubagentStateType
 ): 'tools' | 'finish' {
-    // TODO 3:
+
     // 有工具请求 -> tools
     // 已生成 answer -> finish
     // 其他情况抛出异常
@@ -155,7 +155,7 @@ function routeModel(
     throw new Error('Invalid state!');
 }
 
-// TODO 4:
+
 // 构建子 Agent Graph
 //
 // START -> initialize -> callModel
@@ -185,8 +185,8 @@ export const subagentGraph = new StateGraph(SubagentState)
 //         task: 'Count TODO comments in this code.',
 //         code: `
 // const a = 1;
-// // TODO: validate
-// // TODO: add tests
+// // validate
+// // add tests
 // `,
 //     },
 //     { recursionLimit: 10 }
@@ -220,7 +220,7 @@ async function delegateToSubagent(
     state: SupervisorStateType
 ): Promise<Partial<SupervisorStateType>> {
 
-    // TODO 1:
+
     // 调用 subagentGraph.invoke()
     //
     // 只传递：
@@ -235,14 +235,14 @@ async function delegateToSubagent(
         code: state.code
     })
 
-    // TODO 2:
+
     // 校验子 Agent 的 answer
     // 必须为非空字符串
     if (!result.answer) {
         throw new Error('Agent answer cannot be empty!');
     }
 
-    // TODO 3:
+
     // 更新 observations：
     //
     // childMessageCount = result.messages.length
@@ -250,7 +250,7 @@ async function delegateToSubagent(
     observations.childMessageCount = result.messages.length;
     observations.childIterations = result.iterations;
 
-    // TODO 4:
+
     // 只返回：
     // { report: result.answer }
     //
@@ -264,7 +264,7 @@ async function delegateToSubagent(
 // Supervisor Graph
 // ==============================
 
-// TODO 5:
+
 //
 // START
 //   -> delegateToSubagent
@@ -285,8 +285,8 @@ export const supervisorGraph = new StateGraph(SupervisorState)
 //     task: 'Count TODO comments in this code.',
 //     code: `
 // const a = 1;
-// // TODO: validate
-// // TODO: add tests
+// // validate
+// // add tests
 // `,
 // });
 

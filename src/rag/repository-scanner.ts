@@ -23,7 +23,7 @@ export async function scanRepository(
     options: ScanOptions = {},
     signal?: AbortSignal,
 ): Promise<ScannedFile[]> {
-    // TODO
+
     signal?.throwIfAborted();
     const { maxFiles = 1000 } = options;
 

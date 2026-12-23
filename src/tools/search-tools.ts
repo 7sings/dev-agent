@@ -68,21 +68,21 @@ export function createSearchToolsTool(
             'Discovered tools can become available in the next round.',
 
         parameters: z.strictObject({
-            // TODO 1：定义 query
-            // TODO 2：定义 limit
+            // 定义 query
+            // 定义 limit
             query: z.string().trim().min(1).max(200),
             limit: z.int().min(1).max(20).default(10)
         }),
 
         async execute(args, signal) {
             const { query, limit } = args;
-            // TODO 3：检查取消信号
+            // 检查取消信号
             signal?.throwIfAborted();
 
-            // TODO 4：调用 searchTools()
+            // 调用 searchTools()
             const result = searchTools(registry, query, limit);
 
-            // TODO 5：返回搜索结果
+            // 返回搜索结果
             return {
                 tools: result,
             };

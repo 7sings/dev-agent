@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { APIError } from 'openai';
 import type { ChatCompletionMessage } from 'openai/resources/chat/completions';
 import { GraphAgentRuntime } from '../../src/core/graph-agent.js';
-import { AgentRuntime } from '../../src/core/agent.js';
 import { ChatSession } from '../../src/core/session.js';
 import { LLMClient } from '../../src/core/llm.js';
 import { ContextManager } from '../../src/core/context-manager.js';
@@ -32,7 +31,7 @@ const estimator: TokenEstimator = {
     estimateTools: tools => tools.length * 10,
 };
 
-function setup(context?: ContextManager, legacy = false) {
+function setup(context?: ContextManager) {
     const llm = new LLMClient({ apiKey: 'test-key', baseURL: 'https://example.invalid', model: 'test' });
     const complete = vi.spyOn(llm, 'complete').mockRejectedValue(new Error('Unexpected model call'));
     const registry = new ToolRegistry();
@@ -41,7 +40,7 @@ function setup(context?: ContextManager, legacy = false) {
         name: 'echo', description: 'Echo a value',
         parameters: z.strictObject({ value: z.string() }), execute,
     }));
-    const agent = legacy ? new AgentRuntime(llm, registry, context) : new GraphAgentRuntime(llm, registry, context);
+    const agent = new GraphAgentRuntime(llm, registry, context);
     return { agent, llm, complete, registry, execute, session: new ChatSession(llm, 'system', agent, context) };
 }
 
@@ -66,10 +65,10 @@ describe('GraphAgentRuntime public contract', () => {
         });
     });
 
-    it('matches legacy output, tool order and request history across multiple rounds', async () => {
-        const run = async (legacy: boolean) => {
-            const { agent, complete, execute } = setup(undefined, legacy);
-            // Capture at invocation time: legacy appends to the same messages array.
+    it('preserves output, tool order and request history across multiple rounds', async () => {
+        const run = async () => {
+            const { agent, complete, execute } = setup();
+            // Capture requests at invocation time.
             const responses = [calls('a', 'b'), calls('c'), answer()];
             const requests: Omit<Parameters<LLMClient['complete']>[0], 'signal'>[] = [];
             complete.mockImplementation(async ({ signal: _signal, ...request }) => {
@@ -79,7 +78,7 @@ describe('GraphAgentRuntime public contract', () => {
                 return response;
             });
             const result = await agent.run(structuredClone(input));
-            // Independent assertion: neither implementation may see future messages.
+            // Requests may only see history from completed rounds.
             expect(requests.map(request => request.messages.length)).toEqual([2, 5, 7]);
             return {
                 result,
@@ -87,10 +86,15 @@ describe('GraphAgentRuntime public contract', () => {
                 values: execute.mock.calls.map(([args]) => args.value),
             };
         };
-        const graph = await run(false);
-        expect(graph).toEqual(await run(true));
+        const graph = await run();
         expect(graph.result).toMatchObject({ iterations: 3, toolCalls: 3 });
         expect(graph.values).toEqual(['a', 'b', 'c']);
+        expect(graph.result.content).toBe('ok');
+        expect(graph.requests.map(request => request.messages)).toEqual([
+            graph.result.messages.slice(0, 2),
+            graph.result.messages.slice(0, 5),
+            graph.result.messages.slice(0, 7),
+        ]);
         expect(graph.result.messages.filter(m => m.role === 'tool').map(m => m.tool_call_id))
             .toEqual(['call_0', 'call_1', 'call_0']);
     });
@@ -273,11 +277,11 @@ describe('GraphAgentRuntime reliability and session integration', () => {
         expect(session.getHistory()).toHaveLength(before.length + 2);
     });
 });
-describe('reserved final iteration parity', () => {
+describe('reserved final iteration contract', () => {
     it.each([false, true])(
-        '两个 Runtime 的收尾行为一致，启用 ContextManager=%s',
+        '验证收尾行为，启用 ContextManager=%s',
         async useContext => {
-            const run = async (legacy: boolean) => {
+            const run = async () => {
                 const context = useContext
                     ? new ContextManager(estimator, {
                         contextWindow: 10000,
@@ -290,7 +294,7 @@ describe('reserved final iteration parity', () => {
                     complete,
                     execute,
                     registry,
-                } = setup(context, legacy);
+                } = setup(context);
 
                 const responses = [
                     calls('a'),
@@ -368,18 +372,15 @@ describe('reserved final iteration parity', () => {
                 return { result, requests };
             };
 
-            const graph = await run(false);
-            const legacy = await run(true);
-
-            expect(graph).toEqual(legacy);
+            await run();
         },
     );
 
-    it.each([false, true])(
-        '拒绝最终轮次的异常工具调用，legacy=%s',
-        async legacy => {
+    it(
+        '拒绝最终轮次的异常工具调用',
+        async () => {
             const { agent, complete, execute } =
-                setup(undefined, legacy);
+                setup();
 
             complete.mockResolvedValue(calls('unexpected'));
 

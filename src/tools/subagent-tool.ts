@@ -51,10 +51,10 @@ export function createSubagentTool(
             args,
             signal
         ): Promise<SubagentToolResult> {
-            // TODO 1:
+
             // 检查 signal 是否已经取消
             signal?.throwIfAborted();
-            // TODO 2:
+
             // 构建独立的 Message[]
             //
             // system: systemPrompt
@@ -72,7 +72,7 @@ export function createSubagentTool(
                 }
             ];
 
-            // TODO 3:
+
             // 调用 runner.run(messages, options)
             //
             // 将 agentOptions 展开
@@ -87,11 +87,11 @@ export function createSubagentTool(
                 signal
             })
 
-            // TODO 4:
+
             // 子 Agent 执行结束后
             // 再次检查 signal 是否取消
             signal?.throwIfAborted();
-            // TODO 5:
+
             // 校验 result.content
             // 不允许空字符串或纯空白字符串
             //
@@ -101,7 +101,7 @@ export function createSubagentTool(
                 throw new Error('Subagent returned empty content');
             }
 
-            // TODO 6:
+
             // 显式返回：
             // content
             // iterations

@@ -31,21 +31,21 @@ export class LLMClient {
 
   constructor(config: LLMConfig) {
     const { apiKey, baseURL, model } = config;
-    // TODO: 初始化 SDK
+    // 初始化 SDK
     this.client = new OpenAI({
       apiKey,
       baseURL,
     });
-    // TODO: 保存模型名称
+    // 保存模型名称
     this.model = model;
   }
 
   async complete(
     options: ChatOptions
   ): Promise<ChatCompletionMessage> {
-    // TODO 1: 从 options 中获取请求参数
+    // 从 options 中获取请求参数
     const { messages, tools, toolChoice, signal, maxRetries } = options;
-    // TODO 2: 调用 Chat Completions API
+    // 调用 Chat Completions API
     const response = await this.client.chat.completions.create({
       model: this.model,
       messages,
@@ -56,17 +56,17 @@ export class LLMClient {
       signal,
       maxRetries
     });
-    // TODO 3: 校验响应
+    // 校验响应
     const assistantMessage = response.choices[0]?.message;
     if (!assistantMessage) {
       throw new Error('No assistant message in response');
     }
-    // TODO 4: 返回完整 assistant message
+    // 返回完整 assistant message
     return assistantMessage;
   }
 
   async *streamChat(messages: Message[]): AsyncGenerator<string> {
-    // TODO: 调用模型
+    // 调用模型
     const stream = await this.client.chat.completions.create({
       model: this.model,
       messages,
@@ -89,12 +89,12 @@ export class LLMClient {
 
   async chat(messages: Message[]): Promise<string> {
     const msg = await this.complete({ messages });
-    // TODO: 提取文本
+    // 提取文本
     const { content, tool_calls } = msg;
     if (tool_calls?.length) {
       throw new Error('Unexpected tool calls in text chat');
     }
-    // TODO: 处理异常及空响应
+    // 处理异常及空响应
     if (!content) {
       throw new Error('No response from LLM');
     }
@@ -104,15 +104,15 @@ export class LLMClient {
   async streamComplete(
     options: StreamingChatOptions
   ): Promise<ChatCompletionMessage> {
-    // TODO 1:
+
     // 解构 messages、tools、toolChoice、
     // signal、maxRetries、onTextDelta
     const { messages, toolChoice, tools, signal, maxRetries, onTextDelta } = options;
-    // TODO 2:
+
     // 检查取消状态
     signal?.throwIfAborted();
 
-    // TODO 3:
+
     // 使用 SDK 创建 stream: true 的请求
     // 传递完整的 tools 和 tool_choice
     // 保留 signal 和 maxRetries
@@ -126,10 +126,10 @@ export class LLMClient {
       signal,
       maxRetries,
     });
-    // TODO 4:
+
     // 创建 StreamAccumulator 实例
     const accumulator = new StreamAccumulator();
-    // TODO 5:
+
     // for await 遍历 stream
     // 检查取消状态
     // 调用 accumulator.append(chunk)
@@ -143,10 +143,10 @@ export class LLMClient {
 
     }
 
-    // TODO 6:
+
     // 流消费结束后再次检查取消状态
     signal?.throwIfAborted();
-    // TODO 7:
+
     // 返回 accumulator.finalize()
     return accumulator.finalize();
   }

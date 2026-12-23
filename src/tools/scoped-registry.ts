@@ -11,10 +11,10 @@ export function createScopedRegistry(
     sourceRegistry: ToolRegistry,
     allowedTools: readonly string[],
 ): ToolRegistry {
-    // TODO 1:
+
     // 创建一个新的 ToolRegistry
     const scopedRegistry = new ToolRegistry();
-    // TODO 2:
+
     // 遍历 allowedTools
     //
     // 根据工具名称从 sourceRegistry 获取 Tool
@@ -26,7 +26,7 @@ export function createScopedRegistry(
         if (!allowedTool) {
             throw new Error(`Missing required tool: ${name}`)
         }
-        // TODO 3:
+
         // 将允许的 Tool 注册到新的 Registry
         //
         // 如果白名单存在重复名称：
@@ -36,7 +36,7 @@ export function createScopedRegistry(
 
 
 
-    // TODO 4:
+
     // 返回新的 Registry
     return scopedRegistry;
 }

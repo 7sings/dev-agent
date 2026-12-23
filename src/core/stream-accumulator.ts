@@ -31,18 +31,18 @@ export class StreamAccumulator {
         if (this.finishReason !== null) {
             throw new Error('The stream has already ended');
         }
-        // TODO 3:
+
         // 累积 content 和 refusal
         const contentDelta = choice.delta.content ?? '';
 
         this.content += contentDelta;
         this.refusal += choice.delta.refusal ?? '';
 
-        // TODO 4:
+
         // 遍历 delta.tool_calls
         // 根据 index 查找或创建 PendingToolCall
         for (const toolCall of (choice.delta.tool_calls || [])) {
-            // TODO 5:
+
             // 保存存在的 id 和 name
             // 拼接 arguments
             const { id, index, function: fn } = toolCall;
@@ -76,19 +76,19 @@ export class StreamAccumulator {
         }
 
 
-        // TODO 6:
+
         // 如果存在 finish_reason，记录结束原因
         if (choice.finish_reason) {
             this.finishReason = choice.finish_reason;
         }
 
-        // TODO 7:
+
         // 返回本次正文增量，供后续实时显示
         return contentDelta;
     }
 
     finalize(): ChatCompletionMessage {
-        // TODO 1:
+
         // 检查流是否正常结束
         if (
             this.finishReason !== 'stop' &&
@@ -97,7 +97,7 @@ export class StreamAccumulator {
             throw new Error('Stream did not complete normally');
         }
         const toolCalls: Array<ChatCompletionMessageToolCall> = [];
-        // TODO 2:
+
         // 按 index 升序还原工具调用
         const entries = [...this.toolCalls.entries()]
             .sort(([a], [b]) => a - b);
@@ -124,7 +124,7 @@ export class StreamAccumulator {
 
 
 
-        // TODO 4:
+
         // 返回完整 ChatCompletionMessage
         return {
             role: 'assistant',

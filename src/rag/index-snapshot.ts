@@ -22,7 +22,7 @@ export function isSameFingerprint(
     previous: IndexFingerprint,
     current: IndexFingerprint,
 ): boolean {
-    // TODO
+
     return previous.chunkOptions.chunkSize === current.chunkOptions.chunkSize &&
         previous.chunkOptions.overlap === current.chunkOptions.overlap &&
         previous.embeddingModelId === current.embeddingModelId;
@@ -34,7 +34,7 @@ export function assertSnapshotCompatibility(
     repositoryRoot: string,
     fingerprint: IndexFingerprint,
 ): void {
-    // TODO
+
     if (snapshot.repositoryRoot !== repositoryRoot) {
         throw new Error(`The snapshot's root repository mismatch`)
     }
@@ -47,7 +47,7 @@ export function assertSnapshotCompatibility(
 export function assertSnapshotConsistency(
     snapshot: IndexSnapshot,
 ): void {
-    // TODO
+
     const { manifest, chunks } = snapshot;
 
     const docIdSet = new Set<string>();

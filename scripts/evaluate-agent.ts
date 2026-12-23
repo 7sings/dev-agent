@@ -33,7 +33,7 @@ import {
 
 import { createEvaluationCases } from '../src/evaluation/dataset.js';
 import { runEvaluationSuite } from '../src/evaluation/runner.js';
-import { createEvaluationReport, summarizeEvaluationRuns } from '../src/evaluation/report.js';
+import { createEvaluationReport } from '../src/evaluation/report.js';
 
 import type {
     EvaluationMetadata,
@@ -168,7 +168,7 @@ async function main(): Promise<void> {
             }
         }
 
-        // 两个 Runtime 使用完全一致的提示词
+        // 固定评测提示词
         const basePrompt = [
             '你是一个专业的前端研发助手。',
             '你可以通过工具探索、搜索和阅读项目源码。',
@@ -201,9 +201,9 @@ async function main(): Promise<void> {
             onEvent: streamingEnabled ? () => { } : undefined,
         };
 
-        // 创建两个独立的 Runtime
+        // 创建独立的评测 Runtime
         const agents: Array<{
-            name: string;
+            name: 'graph';
             agent: AgentRunner;
         }> = [
                 {
@@ -238,10 +238,6 @@ async function main(): Promise<void> {
             );
 
             const runtime = name;
-
-            if (runtime !== 'legacy' && runtime !== 'graph') {
-                throw new Error(`Invalid runtime: ${runtime}`);
-            }
 
             const metadata: EvaluationMetadata = {
                 schemaVersion: 1,

@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 
-// TODO 1:
+
 // 定义共享 State Schema
 const WorkflowState = new StateSchema({
     input: z.string(),
@@ -26,7 +26,7 @@ const WorkflowState = new StateSchema({
         z.array(z.string()).default(() => []),
         {
             reducer: (current, update) => {
-                // TODO 1：实现日志累加
+                // 实现日志累加
                 return [...current, ...update];
             },
         }
@@ -41,7 +41,7 @@ const WorkflowState = new StateSchema({
 });
 
 
-// TODO 2:
+
 // 实现 normalize 节点
 // 去除首尾空格并转为小写
 function normalize(state: typeof WorkflowState.State) {
@@ -54,7 +54,7 @@ function normalize(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 3:
+
 // 实现 analyze 节点
 // 统计字符数（包含中间空格）
 // 统计单词数（连续空白作为分隔符）
@@ -95,7 +95,7 @@ async function countCharacters(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 4:
+
 // 实现 summarize 节点
 // 输出 Characters: 15, Words: 2
 function summarize(state: typeof WorkflowState.State) {
@@ -113,7 +113,7 @@ function summarize(state: typeof WorkflowState.State) {
 }
 
 
-// TODO 5:
+
 // 使用 addNode 注册三个节点
 // 使用 addEdge 串联执行流程
 // START -> normalize -> countCharacters | countWords -> summarize -> END

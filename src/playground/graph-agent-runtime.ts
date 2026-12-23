@@ -474,7 +474,7 @@ await test('Case 13: 未知工具错误可恢复', async () => {
         );
 
         assert.equal(result.success, false);
-        assert.match(result.error, /not registered/);
+        assert.equal(result.error, 'Tool is not active: unknown_tool');
 
         return assistant('Recovered');
     });

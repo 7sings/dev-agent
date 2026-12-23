@@ -24,7 +24,7 @@ export function sliceLineRange(
     startLine: number,
     limit: number,
 ): LineRangeResult {
-    // TODO
+
     if (!isPositiveInteger(startLine)) {
         throw new Error(`Invalid startLine param: ${startLine}`);
     }

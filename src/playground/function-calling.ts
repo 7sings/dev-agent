@@ -53,7 +53,7 @@ if (!assistantMessage.tool_calls || assistantMessage.tool_calls.length === 0) {
 
         const result = await registry.execute(name, args);
 
-        // TODO: 将 result 封装为 tool message
+        // 将 result 封装为 tool message
         const toolMessage: ChatCompletionMessageParam = {
             role: 'tool',
             content: JSON.stringify(result),
@@ -62,7 +62,7 @@ if (!assistantMessage.tool_calls || assistantMessage.tool_calls.length === 0) {
         messages.push(toolMessage);
     }
 
-    // TODO 3: 第二次请求模型，传入 tool message
+    // 第二次请求模型，传入 tool message
     const finalResponse = await client.chat.completions.create({
         model: process.env.LLM_MODEL!,
         messages,

@@ -41,7 +41,7 @@ const SENSITIVE_NAMES = [
 ];
 
 export const searchCodeParameters = z.strictObject({
-    // TODO 1:
+
     // query：非空白字符串，最大长度 200
     // 禁止 NUL、换行和回车字符
     query: z.string()
@@ -52,16 +52,16 @@ export const searchCodeParameters = z.strictObject({
             'Query cannot contain NUL or newline characters'
         ),
 
-    // TODO 2:
+
     // path：非空白字符串，默认 src
     path: z.string()
         .regex(/\S/)
         .refine(value => !value.includes('\0'))
         .default('src'),
-    // TODO 3:
+
     // ignoreCase：boolean，默认 false
     ignoreCase: z.boolean().default(false),
-    // TODO 4:
+
     // maxResults：整数，范围 1~100，默认 30
     maxResults: z.int().min(1).max(100).default(30).describe('Maximum number of matching lines to return')
 });
@@ -69,7 +69,7 @@ export const searchCodeParameters = z.strictObject({
 export const ripgrepMatchSchema = z.object({
     type: z.literal('match'),
     data: z.object({
-        // TODO
+
         path: z.object({
             text: z.string().nonempty()
         }),
@@ -85,7 +85,7 @@ export function buildRipgrepArgs(
     args: SearchCodeArgs,
     safePath: string
 ): string[] {
-    // TODO 5:
+
     // 构造固定参数：
     // JSON 输出、字面量搜索、
     // 禁止外部配置、不跟随链接、
@@ -99,28 +99,28 @@ export function buildRipgrepArgs(
         '--max-filesize=64K',
     ];
 
-    // TODO 6:
+
     // 根据 ignoreCase 添加对应参数
     ignoreCase && fixedArgs.push('--ignore-case');
 
-    // TODO 7:
+
     // 根据 ALLOWED_EXTENSIONS 添加 glob 白名单
     fixedArgs.push(
         '--iglob',
         `*.{${ALLOWED_EXTENSIONS.join(',')}}`
     );
-    // TODO 8:
+
     // 添加敏感文件排除规则
     // 包括 .env 和 .env.*
     for (const fileName of SENSITIVE_NAMES) {
         fixedArgs.push('--iglob', `!${fileName}`)
     }
-    // TODO 9:
+
     // 添加 -- 分隔符、query、safePath
     fixedArgs.push('--');
     fixedArgs.push(query);
     fixedArgs.push(safePath);
-    // TODO 10:
+
     // 返回完整参数数组
     return fixedArgs;
 }
@@ -129,7 +129,7 @@ export function parseRipgrepOutput(
     stdout: string,
     maxResults: number
 ): SearchCodeResult {
-    // TODO 1:
+
     // 校验 maxResults 为 1~100 的安全整数
     if (maxResults < 1 || maxResults > 100 || !Number.isSafeInteger(maxResults)) {
         throw new Error(`Invalid maxResults: ${maxResults}`);
@@ -138,29 +138,29 @@ export function parseRipgrepOutput(
 
     let truncated = false;
 
-    // TODO 2:
+
     // 将 stdout 按行拆分
     const lines = stdout.split('\n');
 
-    // TODO 3:
+
     // 遍历每一行
     // 跳过空白行
     // 使用 JSON.parse 解析事件
     for (const line of lines) {
         if (!line.trim()) continue;
         const event = JSON.parse(line);
-        // TODO 4:
+
         // 忽略非 match 事件
         if (event?.type !== 'match') {
             continue;
         }
-        // TODO 5:
+
         // 校验 match 事件的数据结构
         // data.path.text 为非空字符串
         // data.lines.text 为字符串
         // data.line_number 为正安全整数
         const { data } = ripgrepMatchSchema.parse(event);
-        // TODO 6:
+
         // 检查全局结果数量限制
         // 发现额外的有效 match 时
         // 将 truncated 设置为 true 并结束遍历
@@ -168,7 +168,7 @@ export function parseRipgrepOutput(
             truncated = true;
             break;
         }
-        // TODO 7:
+
         // 将路径转换为项目相对路径
         // 移除代码行末尾的换行符
         // 构造 SearchMatch 并添加到 matches
@@ -190,7 +190,7 @@ export function parseRipgrepOutput(
 export const searchCodeTool = defineTool({
     name: 'search_code',
 
-    // TODO 1:
+
     // 编写工具描述，让 LLM 知道：
     // 这是一个字面量代码搜索工具
     // 仅允许搜索 src 目录及其子目录
@@ -204,20 +204,20 @@ export const searchCodeTool = defineTool({
     parameters: searchCodeParameters,
 
     async execute(args, signal): Promise<SearchCodeResult> {
-        // TODO 2:
+
         // 解构参数
         const { path, maxResults } = args;
-        // TODO 3:
+
         // 检查取消
         signal?.throwIfAborted();
         // 使用 resolveSafePath 校验搜索路径
         const safePath = await resolveSafePath(path);
-        // TODO 4:
+
         // 检查取消
         signal?.throwIfAborted();
         // 使用 stat 判断是否为目录
         const stats = await stat(safePath);
-        // TODO 5:
+
         // 检查取消
         signal?.throwIfAborted();
         // 如果不是目录，抛出 Error
@@ -226,7 +226,7 @@ export const searchCodeTool = defineTool({
         }
         // 使用 buildRipgrepArgs 构造参数
         const ripgrepArgs = buildRipgrepArgs(args, safePath);
-        // TODO 6:
+
         // 调用 runRipgrep
         // 传递 signal
         // 使用默认输出预算
@@ -234,10 +234,10 @@ export const searchCodeTool = defineTool({
             signal
         })
 
-        // TODO 7:
+
         // 检查取消
         signal?.throwIfAborted();
-        // TODO 8:
+
         // 使用 parseRipgrepOutput 解析结果
         const codeResult = parseRipgrepOutput(result.stdout, maxResults);
         // 返回 SearchCodeResult

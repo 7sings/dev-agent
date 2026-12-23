@@ -47,7 +47,7 @@ export function createEvaluationReport(
     metadata: EvaluationMetadata,
     runs: readonly EvaluationRun[],
 ): EvaluationReport {
-    // TODO
+
     const data = structuredClone(metadata);
     const runsData = structuredClone([...runs]);
     const result = summarizeEvaluationRuns(runsData);

@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 22 / 28 主体完成（Agent Evaluation、执行轨迹与 JSON 报告；新增评测专项 62/62，最终全量及 typecheck 待确认。下一阶段 Day23 Runtime Migration）**
+**当前进度：Day 23 / 28 完成（Graph Runtime 迁移、Legacy 退役与回归验证。下一阶段 Day24 File Mutation & Security）**
 
 ## 功能
 
@@ -25,7 +25,7 @@
 - [x] defineTool 工厂函数与 JSON Schema 自动生成
 - [x] 单批次多工具调用
 - [x] 多轮 Agent Loop 与最大迭代次数限制；可选预留最终无工具轮次（双 Runtime Mock 验证，默认关闭）
-- [x] 独立 AgentRuntime 与执行统计
+- [x] AgentRunner 接口与执行统计（手写 Legacy 实现已退役，保留于 Git 历史）
 - [x] 结构化工具执行结果与错误反馈
 - [x] 目录探索、按行范围读取与基础访问控制
 - [x] ripgrep 字面量代码搜索、全局结果截断及子进程输出预算
@@ -49,7 +49,7 @@
 - [x] 泛型代码语义检索入口与真实 dev-agent 源码 BGE-M3 / ripgrep 对照实验
 - [x] LangGraph 基础工作流、Reducer、并行与三种 Streaming Mode（Playground）
 - [x] LangGraph 条件路由、循环、Command 与错误恢复 Mock Agent Loop（Playground）
-- [x] GraphAgentRuntime：真实模型/工具图编排、公共可靠性能力、CLI Runtime 切换
+- [x] GraphAgentRuntime：真实模型/工具图编排、公共可靠性能力、Graph CLI
 - [x] LangGraph Checkpoint、Thread 隔离、失败恢复、历史 Replay、SQLite 跨进程恢复与任务生命周期保护（Playground）
 - [x] Interrupt/Resume、人工审批、参数修改、多次中断及 SQLite 跨进程审批（Playground）
 - [x] Scoped Registry、Subagent as Tool 与父子 Graph Runtime 集成（Mock 验证）
@@ -70,7 +70,7 @@
 - [ ] 语义工具检索正式接入、MCP 懒加载及运行时 Plugin 注册/卸载
 - [ ] 持久化 Subagent 任务编排
 - [ ] 代码语义检索 Tool 正式接入（已有 experiment 分支实验）、混合检索与更广泛评测
-- [ ] Graph 默认迁移与 Legacy 退役（以行为契约及评测验收为前提）
+- [x] Graph 默认迁移与 Legacy 退役（行为契约与真实评测已验收）
 - [ ] 更广泛的分类评测、关键安全门槛、LLM-as-a-Judge 与实际 Usage
 - [ ] Tracing 与可观测性
 - [ ] Token 与成本管理
@@ -298,16 +298,13 @@ flowchart TD
     CLI --> Session
     Session --> LLM
     Session --> Runner["AgentRunner"]
-    Runner --> Agent["AgentRuntime (legacy)"]
     Runner --> Graph["GraphAgentRuntime"]
-    Agent --> Support["agent-support.ts"]
-    Graph --> Support
+    Graph --> Support["agent-support.ts"]
     Support --> Retry["retry + withTimeout"]
     Retry --> LLM
     Support --> Timeout["withTimeout"]
     Timeout --> Registry
     Session --> Context["ContextManager"]
-    Agent --> Context
     Graph --> Context
     Context --> Estimator["TokenEstimator"]
     LLM --> Provider
@@ -356,7 +353,7 @@ Day19 真实实验：本地 Ollama bge-m3，`src/` 101 文件、702 Chunk（1200
 
 ### ChatSession
 
-负责会话管理与历史提交；工具调用协调委托给 AgentRunner（legacy 或 graph）。
+负责会话管理与历史提交；工具调用协调委托给 AgentRunner（当前由 GraphAgentRuntime 实现）。
 
 | 方法 | 说明 |
 |---|---|
@@ -369,22 +366,22 @@ Day19 真实实验：本地 Ollama bge-m3，`src/` 101 文件、702 Chunk（1200
 
 使用临时上下文与成功后统一提交的策略，在串行请求前提下，任务正常返回后提交历史；模型请求失败、取消或迭代预算耗尽时不提交。已反馈给模型的工具错误可以随正常结束的任务一起提交。
 
-### AgentRuntime
+### AgentRunner
 
 负责多轮模型请求、工具调用、结果反馈与终止控制，不直接维护会话状态。
 
 | 方法 | 说明 |
 |---|---|
 | run(messages, options) | 返回最终文本、完整工作上下文及执行统计 |
-| AgentRunner | 统一 run 接口，由 legacy 与 graph 实现 |
+| AgentRunner | 统一 run 接口，由 GraphAgentRuntime 实现 |
 
 `maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，默认最后一轮仍可执行工具；若无最终文本则超限退出。可选 `reserveFinalIteration`（默认 false）启用时，最后一个逻辑模型轮次省略 tools/toolChoice，临时收尾 System 指令参与预算但不进入完整历史；拒绝最后一轮的结构化 tool_calls。CLI 默认未开启：真实 DeepSeek v4-pro/flash 收尾出现 DSML 正文泄漏，兼容性待解决；Mock 验证通过不代表最终回答质量通过。
 
 ### GraphAgentRuntime 与公共能力
 
-GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool_calls 路由到 executeTools 或 finalizeSuccess，工具节点结束后按迭代预算回到模型或 finalizeFailure。messages 追加、iterations/toolCalls 累加使用 ReducedValue；response/content 覆盖更新。每次 invoke 独立传入 State、Runtime Context 和 signal，recursionLimit = maxIterations * 2 + 5 并校验安全整数。工具仍串行，与 legacy 共享默认旧预算语义及可选最终轮次预留策略，无需修改 Graph 拓扑。无 Checkpoint。
+GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool_calls 路由到 executeTools 或 finalizeSuccess，工具节点结束后按迭代预算回到模型或 finalizeFailure。messages 追加、iterations/toolCalls 累加使用 ReducedValue；response/content 覆盖更新。每次 invoke 独立传入 State、Runtime Context 和 signal，recursionLimit = maxIterations * 2 + 5 并校验安全整数。工具仍串行，保留原有默认预算语义及可选最终轮次预留策略，无需修改 Graph 拓扑。无 Checkpoint。
 
-`agent-support.ts` 提供 resolveAgentOptions、completeWithReliability、executeToolCall，两个 Runtime 共享参数归一化、超时/重试、工具协议与取消机制；Graph 特有预算保留在编排层。
+`agent-support.ts` 提供 resolveAgentOptions、completeWithReliability、executeToolCall，提供参数归一化、超时/重试、工具协议与取消机制；Graph 特有预算保留在编排层。
 
 ### Reliability
 
@@ -392,7 +389,7 @@ GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool
 
 CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具只读；MCP 白名单按配置开放工具（Chrome DevTools 实验含页面交互），但不构成第三方进程权限隔离。
 
-CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、两个 Runtime 与工具层传递 Signal 并在关键异步边界检查。普通纯文本 chat/streamChat 尚未接入自研可靠性策略；Agent complete/streamComplete 共用可靠性，已发出非空正文后禁止重试，避免重复或混合内容。
+CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、GraphAgentRuntime 与工具层传递 Signal 并在关键异步边界检查。普通纯文本 chat/streamChat 尚未接入自研可靠性策略；Agent complete/streamComplete 共用可靠性，已发出非空正文后禁止重试，避免重复或混合内容。
 
 ### ContextManager 与 TokenEstimator
 
@@ -400,7 +397,7 @@ CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入
 
 `ContextManager.prepare(messages, tools?)` 先计算 `inputBudget = contextWindow - reservedOutputTokens - safetyMargin`，再扣除工具定义成本得到 `messageBudget`。保留开头 system 和最后一个 user turn 的消息结构；常态对超长字符串 Tool Message 按 `maxToolOutputLength`（16384 UTF-16 单元）头尾裁剪，提示也计入预算。若当前轮仍超限，从原文按较小的压力预算（`maxToolContentLength` 默认4096）裁剪并重新估算，仍超限则失败；逆序选择可容纳的常态裁剪历史连续后缀。返回 `prunedToolResults`（仅最终保留且实际裁剪的消息数）、估算成本及 `removedTurns`。原始历史不变，未更新对象结构共享；裁剪正文不保证 JSON/代理对完整，不限制工具执行/I/O。支持空历史和仅 system；分组不承担完整工具协议校验。
 
-CLI 创建一个共享实例（327680 / 40960 / 20480；输入预算 266240，因 WebMCP 实验超限由学习者主动扩大十倍），分别注入 AgentRuntime 与 ChatSession。该配置是本地实验预算，尚未核实模型实际容量，不是模型官方容量；输出预留尚未通过 API 强制限制。`send()`、`streamSend()` 各自准备请求消息，`sendWithTools()` 委托 AgentRuntime 每轮准备，不重复裁剪；完整历史只在任务成功后提交。
+CLI 创建一个共享实例（327680 / 40960 / 20480；输入预算 266240，因 WebMCP 实验超限由学习者主动扩大十倍），分别注入 GraphAgentRuntime 与 ChatSession。该配置是本地实验预算，尚未核实模型实际容量，不是模型官方容量；输出预留尚未通过 API 强制限制。`send()`、`streamSend()` 各自准备请求消息，`sendWithTools()` 委托 GraphAgentRuntime 每轮准备，不重复裁剪；完整历史只在任务成功后提交。
 
 ### ToolRegistry
 
@@ -434,7 +431,7 @@ SkillRegistry 支持单目录字符串或多目录配置数组，CLI 按启用�
 
 `buildSystemPrompt(basePrompt, skills.list())` 注入通用 Skill 规则及 metadata；`load_skill` 按名称读取最新正文。发现阶段仍读取完整文件，但正文不预注入模型上下文。CLI 的 /skills refresh 成功后更新 System Prompt，保留历史；扫描失败保持旧快照并继续交互。仅使用可信目录；目前没有显式信任审批、脚本执行或 Plugin 安装机制。
 
-MCP 是外部能力接入协议，Function Calling 是模型工具调用机制，Skill 是知识与流程复用。均通过既有 Registry / AgentRuntime 协作。
+MCP 是外部能力接入协议，Function Calling 是模型工具调用机制，Skill 是知识与流程复用。均通过既有 Registry / GraphAgentRuntime 协作。
 
 ### Plugin 与动态工具发现
 
@@ -520,16 +517,15 @@ LLM_MODEL=your_model_id
 从项目根目录启动。Skill 文件名统一为 `SKILL.md`。当前 mcp.json 配置包含 project-info、filesystem 和 chrome-devtools（WebMCP 实验）；npx 可能联网安装并执行包，仅在可信测试工作区运行。Chrome DevTools 白名单包含页面查询、快照、截图、WebMCP 工具发现/执行及 click/fill，可能产生页面操作副作用；MCP 不受本地文件工具权限约束。按需移除不使用的 Server 配置后重启。
 
 ```bash
-# 默认 legacy，可显式切换
-AGENT_RUNTIME=legacy npm run dev
+# 默认 Graph
+npm run dev
 AGENT_RUNTIME=graph npm run dev
 
 # 可选流式 Agent（默认关闭）
-AGENT_STREAM=1 AGENT_RUNTIME=legacy npm run dev
-AGENT_STREAM=1 AGENT_RUNTIME=graph npm run dev
+AGENT_STREAM=1 npm run dev
 ```
 
-非法 AGENT_RUNTIME 会报错；启动日志显示当前 Runtime。
+AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日志显示当前 Runtime。
 
 ### 4. Function Calling 实验
 
@@ -611,7 +607,7 @@ npx tsx src/playground/langgraph-hitl-persistence.ts resume hitl-demo approve
 
 HITL_DB_PATH 默认 ./hitl-checkpoints.sqlite；测试使用独立临时数据库。审批工具为 Mock，不执行真实文件写入。新实验使用新 taskId，旧审批 payload 未迁移。
 
-### 11. 真实 Agent 双 Runtime 评测
+### 11. 真实 Agent 评测
 
 从仓库根目录运行，使用已有模型环境配置、Git 及本地 demo-plugin：
 
@@ -619,7 +615,7 @@ HITL_DB_PATH 默认 ./hitl-checkpoints.sqlite；测试使用独立临时数据�
 npx tsx scripts/evaluate-agent.ts
 ```
 
-会真实请求模型（产生延迟及 API 用量），按 Legacy → Graph 顺序输出各 Case 的结果、失败原因、轮次、工具调用与耗时；两个 JSON 报告保存到 `evaluation-results/`，文件名共享同一次实验 ID。独立评测 MCP 配置不连接 Chrome。检查失败只记录，不是 CI 发布门槛；脚本未按失败率设置退出码。正式比较应固定规则版本与配置、干净工作区、多次重复（可交替执行顺序）；脚本不在当前 tsconfig 的 src 检查范围内。
+会真实请求模型（产生延迟及 API 用量），输出 Graph 各 Case 的结果、失败原因、轮次、工具调用与耗时；JSON 报告保存到 `evaluation-results/`。Day23 的双 Runtime 对照保留于 Git 历史。独立评测 MCP 配置不连接 Chrome。检查失败只记录，不是 CI 发布门槛；脚本未按失败率设置退出码。正式比较应固定规则版本与配置、干净工作区、多次重复；脚本不在当前 tsconfig 的 src 检查范围内。
 
 ### 12. 类型检查
 
@@ -718,7 +714,9 @@ npm run test:coverage
 
 ### 测试结果
 
-Day 22 学习者本地专项报告（2026-12-22）：评测模块 62/62（Evaluator 6、Checks 29、Runner 10、Suite/Report 12、Persistence 5，分次运行）。预计全量 2298 项/75 文件，最终全量、独立 typecheck、tests 类型检查及覆盖率未提供，不视为实测。最后一次真实评测两 Runtime 各 4/4、16/16 检查通过，0 执行异常；Legacy 55.34s/18 轮/17 次工具调用，Graph 59.10s/13 轮/13 次。两个 JSON 保存成功（本地日志，未读取文件内容）。详见 [Day22](docs/learning/day22.md)。
+Day 23（2026-12-23）：Graph 为唯一 Runtime；退役后全量 75 文件、2288/2288，源码及迁移测试/评测脚本类型检查通过；真实四组对照双方各 16/16、64/64 Check、0 执行异常（迁移前）。详见 [Day23](docs/learning/day23.md)。
+
+Day 22 学习者本地专项报告（2026-12-22）：评测模块 62/62（Evaluator 6、Checks 29、Runner 10、Suite/Report 12、Persistence 5，分次运行）。Day23 起点已复测全量 2298/2298（75 文件）及源码 typecheck 通过；覆盖率未重测。最后一次真实评测两 Runtime 各 4/4、16/16 检查通过，0 执行异常；Legacy 55.34s/18 轮/17 次工具调用，Graph 59.10s/13 轮/13 次。两个 JSON 保存成功（本地日志，未读取文件内容）。详见 [Day22](docs/learning/day22.md)。
 
 Day 21 学习者本地报告（2026-12-21）：70 文件、2236/2236（1.75s）；净增 33 项：工具发现5、分片聚合15、SDK 流式7、流式可靠性6。真实 CLI 验证 legacy/graph、正文增量、工具决策及 Graph 取消/历史/后续问答。最终独立 typecheck、tests 类型检查及覆盖率待确认，AI 未独立执行测试。详见 [Day21](docs/learning/day21.md)。
 
@@ -789,7 +787,7 @@ Day 10 本地报告（2026-12-04）：正式 Vitest 22 文件、451/451（710ms�
 
 将模型调用、会话管理、工具注册和用户交互拆分为独立模块。
 
-LLMClient 不负责工具执行，ToolRegistry 不负责模型调用，ChatSession 负责会话状态，AgentRuntime 负责执行协调。
+LLMClient 不负责工具执行，ToolRegistry 不负责模型调用，ChatSession 负责会话状态，GraphAgentRuntime 负责执行协调。
 
 ### 2. 模型供应商配置
 
@@ -869,7 +867,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 - LLMClient：响应校验与异常传播。
 - ToolRegistry：工具寻址与执行异常传播。
 - Tool：具体参数校验与业务执行。
-- AgentRuntime：工具异常反馈与迭代控制。
+- GraphAgentRuntime：工具异常反馈与迭代控制。
 - ChatSession：会话状态一致性。
 - CLI：异常反馈与交互生命周期管理。
 
@@ -905,7 +903,8 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 | Day 19：Codebase Retrieval | Task 1–5 完成，真实源码索引与恢复验证；语义 Tool 仅 experiment | [学习日记](docs/learning/day19.md) |
 | Day 20：Context Engineering | 主体完成，2203/2203；两级裁剪、按行读取、可选最终轮次；DeepSeek 真实兼容性待解决 | [学习日记](docs/learning/day20.md) |
 | Day 21：Integrated Practice & Streaming | 主体完成，2236/2236；真实任务对照、多词评分、双 Runtime 流式接入 | [学习日记](docs/learning/day21.md) |
-| Day 22：Evaluation | 主体完成，62/62 专项；双 Runtime 冒烟评测、轨迹检查、报告持久化；最终全量待确认 | [学习日记](docs/learning/day22.md) |
+| Day 22：Evaluation | 主体完成，62/62 专项；双 Runtime 冒烟评测、轨迹检查、报告持久化；全量 2298/2298（Day23 补测） | [学习日记](docs/learning/day22.md) |
+| Day 23：Runtime Migration | 完成；迁移前 2304/2304，退役后 2288/2288；双 Runtime 四组各 16/16 | [学习日记](docs/learning/day23.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -922,7 +921,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 - 工具发现已支持多关键词评分，但短词/常见词可能激活无关工具、跨语言语义仍不足；Day21 真实样本发现次数下降但任务耗尽。更系统的召回/精度与完成率评测、阈值、LLM 或 Embedding 检索、停止策略待研究。
 - Plugin 启动时连接并注册全部启用 MCP；尚无懒连接、运行时注册/卸载、tools/list_changed 同步或显式信任审批。路径校验和回滚不是 OS 沙箱或外部事务；激活集合不是授权边界。完整工具结果仍可能膨胀或暴露敏感 URL 参数，模型可见正文已有两级预算，原始执行/存储预算、脱敏和日志分级待补。
 
-- GraphAgentRuntime 已集成真实模型/工具与 CLI；默认仍为 legacy。正式 Runtime 尚无 Checkpoint、HITL；流式工具对话已可选开启；Subagent Adapter 已实现并通过 Mock 集成验证，尚未验证真实多 Agent 模型请求；SQLite 持久化与人工审批已在独立 Playground 验证；审批参数绑定与统一任务接口仅设计，尚无多进程互斥、持久化会话版本或工具幂等性保障。节点失败不会回滚外部工具副作用。
+- GraphAgentRuntime 已集成真实模型/工具与 CLI；Graph 为唯一 Runtime，Legacy 已退役。正式 Runtime 尚无 Checkpoint、HITL；流式工具对话已可选开启；Subagent Adapter 已实现并通过 Mock 集成验证，尚未验证真实多 Agent 模型请求；SQLite 持久化与人工审批已在独立 Playground 验证；审批参数绑定与统一任务接口仅设计，尚无多进程互斥、持久化会话版本或工具幂等性保障。节点失败不会回滚外部工具副作用。
 
 - MCP 已支持 Signal 透传和注册状态回滚；协作取消不保证任意第三方工具停止。关闭失败未追踪，正在执行的任务尚无优雅关闭机制；异常退出检测和自动重连待实现。
 - MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/执行级输出预算、可信进程隔离和 SDK 自动分页边界实测待补。

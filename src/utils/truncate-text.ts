@@ -14,7 +14,7 @@ export function truncateText(
     text: string,
     maxLength: number,
 ): string {
-    // TODO
+
     if (!isNonNegativeInteger(maxLength)) {
         throw new Error(`Invalid max length: ${maxLength}`);
     }

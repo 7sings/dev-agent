@@ -9,7 +9,7 @@ export function computeIndexDiff(
     current: readonly CodeDocument[],
 ): IndexDiff {
 
-    // TODO 1: 构建旧索引映射
+    // 构建旧索引映射
     const previousMap = new Map<string, string>();
     for (const doc of previous) {
         if (previousMap.has(doc.id)) {
@@ -23,7 +23,7 @@ export function computeIndexDiff(
         unchanged: [],
         deleted: []
     }
-    // TODO 2: 遍历当前文档，判断新增、修改、不变
+    // 遍历当前文档，判断新增、修改、不变
     const seenIds = new Set<string>();
     for (const doc of current) {
         if (seenIds.has(doc.id)) {
@@ -44,11 +44,11 @@ export function computeIndexDiff(
         }
         previousMap.delete(doc.id);
     }
-    // TODO 3: 找出已删除的文档
+    // 找出已删除的文档
     for (const id of previousMap.keys()) {
         diff.deleted.push(id);
     }
 
-    // TODO 4: 返回 Diff
+    // 返回 Diff
     return diff;
 }

@@ -85,7 +85,7 @@ function inspectCode(
 ): Partial<ChildState> {
     executionCounts.inspectCode++;
     const { source } = state;
-    // TODO 1:
+
     // 统计 source 的 lineCount 和 todoCount
     // 规则与 Task 1 相同
     //
@@ -114,7 +114,7 @@ function summarize(
 ): Partial<ChildState> {
     executionCounts.summarize++;
     const { lineCount, todoCount } = state;
-    // TODO 2:
+
     // 校验 lineCount、todoCount
     // 注意 0 是合法值
     //
@@ -130,7 +130,7 @@ function summarize(
     }
 }
 
-// TODO 3:
+
 // 构建并编译 childGraph
 //
 // START
@@ -155,7 +155,7 @@ function prepare(
 ): Partial<ParentState> {
     executionCounts.prepare++;
 
-    // TODO 4:
+
     // 对 code 执行 trim()
     return {
         code: state.code.trim()
@@ -167,7 +167,7 @@ async function analyzeCode(
 ): Promise<Partial<ParentState>> {
     executionCounts.analyzeCode++;
 
-    // TODO 5:
+
     // 调用 childGraph.invoke()
     //
     // 只传递：
@@ -178,7 +178,7 @@ async function analyzeCode(
         source: state.code
     });
 
-    // TODO 6:
+
     // 获取子图执行结果
     // 校验 result.summary 存在
     //
@@ -196,7 +196,7 @@ async function analyzeCode(
         return total + prev.length;
     }, 0);
     observations.childStateChars = JSON.stringify(result).length;
-    // TODO 7:
+
     // 创建 ParentState 的局部更新对象
     //
     // const update = {
@@ -221,7 +221,7 @@ function generateReport(
 ): Partial<ParentState> {
     executionCounts.generateReport++;
     const { taskId, summary } = state;
-    // TODO 8:
+
     // 校验 summary 存在
     //
     // 返回 report:
@@ -234,7 +234,7 @@ function generateReport(
     }
 }
 
-// TODO 9:
+
 // 构建并编译 parentGraph
 //
 // START
@@ -270,7 +270,7 @@ function increment() {
 // TODO: add tests
 `;
 
-// TODO 10:
+
 // 调用 parentGraph.invoke()
 //
 // 输入：

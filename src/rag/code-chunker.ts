@@ -61,7 +61,7 @@ export function mergeSpans(
     spans: readonly CodeSpan[],
     chunkSize: number,
 ): CodeSpan[] {
-    // TODO
+
     if (!isPositiveInteger(chunkSize)) {
         throw new Error(`Invalid chunk size: ${chunkSize}`);
     }
@@ -105,12 +105,12 @@ export function splitOversizedSpans(
     spans: readonly CodeSpan[],
     options: ChunkOptions,
 ): CodeSpan[] {
-    // TODO 1: 校验 options
+    // 校验 options
     const { chunkSize, overlap } = ChunkOptionsSchema.parse(options);
 
     const res: CodeSpan[] = [];
-    // TODO 2: 遍历区间
-    // TODO 3: 对超长区间进行滑动窗口切分
+    // 遍历区间
+    // 对超长区间进行滑动窗口切分
     const step = chunkSize - overlap;
     for (const span of spans) {
         const { start, end } = span;
@@ -136,23 +136,23 @@ export async function chunkCodeDocument(
     parser: CodeParser,
     options: ChunkOptions,
 ): Promise<CodeChunk[]> {
-    // TODO 1: 校验 options
+    // 校验 options
     const validatedOptions = ChunkOptionsSchema.parse(options);
 
-    // TODO 2: 解析源码
+    // 解析源码
     const { content, id } = document;
     let spans = await parser.parse(content, id)
-    // TODO 3: 补齐区间
+    // 补齐区间
     spans = completeSpans(spans, content.length);
-    // TODO 4: 贪心合并
+    // 贪心合并
     spans = mergeSpans(spans, validatedOptions.chunkSize);
-    // TODO 5: 超长区间切分
+    // 超长区间切分
     spans = splitOversizedSpans(spans, validatedOptions);
-    // TODO 6: 构建 Line Map
+    // 构建 Line Map
     const lineStarts = buildLineStarts(content);
-    // TODO 7: 生成 CodeChunk[]
+    // 生成 CodeChunk[]
     return spans.map(({ start, end }, index) => ({
-        // TODO: 构建 Chunk 基础字段
+        // 构建 Chunk 基础字段
         // id
         // documentId
         // index

@@ -47,7 +47,7 @@ function printExecutionCounts() {
 function countLines(state: State): Partial<State> {
     executionCounts.countLines++;
     const { code } = state;
-    // TODO 1:
+
     // 统计代码行数
     //
     // 空字符串返回 0
@@ -65,7 +65,7 @@ function countLines(state: State): Partial<State> {
 function detectTodos(state: State): Partial<State> {
     executionCounts.detectTodos++;
     const { code } = state;
-    // TODO 2:
+
     // 按行分割 code
     // 统计包含 'TODO' 的行数
     // 区分大小写
@@ -80,7 +80,7 @@ function detectTodos(state: State): Partial<State> {
     }
 }
 
-// TODO 3:
+
 // 构建并编译子图 analyzeCodeGraph
 //
 // START
@@ -102,7 +102,7 @@ const analyzeCodeGraph = new StateGraph(ReviewState)
 function prepare(state: State): Partial<State> {
     executionCounts.prepare++;
 
-    // TODO 4:
+
     // 对 code 执行 trim()
     // 返回更新后的 code
     return {
@@ -113,7 +113,7 @@ function prepare(state: State): Partial<State> {
 function generateReport(state: State): Partial<State> {
     executionCounts.generateReport++;
     const { lineCount, todoCount } = state;
-    // TODO 5:
+
     // 校验 lineCount 和 todoCount
     // 必须不为 undefined
     // 注意 0 是合法值
@@ -129,7 +129,7 @@ function generateReport(state: State): Partial<State> {
     }
 }
 
-// TODO 6:
+
 // 构建并编译父图
 //
 // START
@@ -164,7 +164,7 @@ function increment() {
 // TODO: add tests
 `;
 
-// TODO 7:
+
 // 单独调用 analyzeCodeGraph.invoke()
 //
 // 输入 { code: sampleCode.trim() }
@@ -177,7 +177,7 @@ const analyzeRes = await analyzeCodeGraph.invoke({
 console.log('analyze code graph result: ', analyzeRes);
 
 printExecutionCounts()
-// TODO 8:
+
 // 重置 executionCounts
 //
 // 调用父图 graph.invoke()

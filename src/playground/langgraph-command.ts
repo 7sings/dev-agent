@@ -68,7 +68,7 @@ function executeTask(state: State) {
     };
     let goto: NextNode = 'executeTask';
 
-    // TODO：根据本次执行结果和剩余预算
+    // 根据本次执行结果和剩余预算
     // 决定下一步执行哪个节点
     //
     // 成功：finalizeSuccess
@@ -94,7 +94,7 @@ function executeTask(state: State) {
 
 
 
-// TODO 3：成功收尾
+// 成功收尾
 function finalizeSuccess(state: State) {
     // result: Task succeeded after N attempts
     // logs: ['finalizeSuccess executed']
@@ -105,7 +105,7 @@ function finalizeSuccess(state: State) {
 }
 
 
-// TODO 4：失败收尾
+// 失败收尾
 function finalizeFailure(state: State): Partial<State> {
     // result: Task failed after N attempts
 
@@ -131,7 +131,7 @@ const graph = new StateGraph(WorkflowState)
 
     .addEdge(START, 'executeTask')
 
-    // TODO：是否还需要 addConditionalEdges？
+    // 是否还需要 addConditionalEdges？
 
     .addEdge('finalizeSuccess', END)
     .addEdge('finalizeFailure', END)

@@ -11,7 +11,7 @@ export const getCurrentTimeTool = defineTool({
     }), // TODO
 
     async execute(args) {
-        // TODO
+
         return getCurrentTime(args.timezone);
     },
 });

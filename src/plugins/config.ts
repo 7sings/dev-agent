@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { pluginNameSchema } from './manifest';
 
 export const pluginConfigSchema = z.strictObject({
-    // TODO: enabledPlugins
+    // enabledPlugins
     enabledPlugins: z.array(pluginNameSchema).default([])
         .refine((plugins => (new Set(plugins)).size === plugins.length), { message: 'Duplicate plugin names are not allowed' })
 });

@@ -6,7 +6,7 @@ export function dotProduct(
 
     validateVector(a);
     validateVector(b);
-    // TODO
+
     let res = 0;
     const len = a.length;
     for (let i = 0; i < len; i++) {
@@ -19,7 +19,7 @@ export function dotProduct(
 export function magnitude(
     vector: readonly number[],
 ): number {
-    // TODO
+
     validateVector(vector);
     let res = 0;
     for (const num of vector) {
@@ -32,7 +32,7 @@ export function magnitude(
 export function normalize(
     vector: readonly number[],
 ): number[] {
-    // TODO
+
 
 
     const norm = magnitude(vector);
@@ -48,7 +48,7 @@ export function cosineSimilarity(
     a: readonly number[],
     b: readonly number[],
 ): number {
-    // TODO
+
     validateSameDimension(a, b);
 
 
@@ -60,7 +60,7 @@ export function cosineSimilarity(
 export function validateVector(
     vector: readonly number[],
 ): void {
-    // TODO
+
     if (!vector.length) {
         throw new Error(`The vector can not be empty!`);
     }
