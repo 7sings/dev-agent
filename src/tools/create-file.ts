@@ -18,15 +18,15 @@ export function createFileTool(
             fileName: z.string()
                 .describe('Name of the file to create, including its extension.'),
             content: z.string()
-                .refine(value => Buffer.byteLength(value, 'utf8') <= 64 * 1024, {
-                    message: 'Content must not exceed 64 KiB in UTF-8.',
-                })
                 .describe('Text content to write into the new file. Maximum size: 64 KiB in UTF-8.'),
         }),
 
         async execute(args, signal) {
             signal?.throwIfAborted();
             const { fileName, content } = args;
+            if (Buffer.byteLength(content, 'utf8') > 64 * 1024) {
+                throw new RangeError('Content must not exceed 64 KiB in UTF-8.');
+            }
             const filePath = await resolveSafeCreatePath(artifactRoot, fileName);
             signal?.throwIfAborted();
 
