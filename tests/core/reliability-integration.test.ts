@@ -25,7 +25,7 @@ function setup() {
     const complete = vi.spyOn(llm, 'complete').mockRejectedValue(new Error('Unexpected LLM call'));
     const registry = new ToolRegistry();
     const execute = vi.fn(async (args: { value: string }, _signal?: AbortSignal): Promise<unknown> => args.value);
-    const tool = defineTool({ name: 'demo', description: 'test', parameters: z.strictObject({ value: z.string() }), execute });
+    const tool = defineTool({ name: 'demo', permission: 'allow', description: 'test', parameters: z.strictObject({ value: z.string() }), execute });
     registry.register(tool);
     const agent = new GraphAgentRuntime(llm, registry);
     return { llm, complete, registry, execute, tool, agent, session: new ChatSession(llm, 'system', agent) };

@@ -59,6 +59,7 @@ function createTool(
 ): Tool {
     return {
         name,
+        permission: 'allow',
         schema: {
             type: 'function',
             function: {

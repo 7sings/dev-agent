@@ -1,18 +1,23 @@
 # 当前学习状态（交接快照）
 
-更新日期为 2026-12-23。Day1–24 已完成，下一阶段为 Day25 人工审批与恢复。
+2026-12-24 · Day25-A/B 完成。下一次从 **Day25-C 进程内暂停与恢复** 开始。
 
 ## 下次会话起点
 
-先读 AGENTS.md、[路线图](roadmap.md)、[Day24 日记](learning/day24.md)，再对照 `src/core/graph-agent.ts`、工具执行逻辑与 Day11/12 的 Checkpoint、Interrupt/Resume 实验。Graph 是唯一正式 Runtime，正式 CLI 尚未接入逐次审批或持久化恢复。
+先读 AGENTS.md、[路线图](roadmap.md)、[Day25 日记](learning/day25.md)，再看 `src/core/agent.ts`、`graph-agent.ts`、`session.ts` 和 Day12 的 Interrupt 实验。每次按 2–3 小时安排，先约定停止条件。学习者实现核心逻辑，AI 负责解释、Review 和测试。超时顺延，不因课程编号赶进度。
 
-**Day25 第一项任务**是设计一批工具调用的状态和流转。以独立读取、批准创建 a.ts、拒绝创建 b.ts 为例，先画出暂停前后哪些数据必须保留，再决定 Graph State 和节点接口。由学习者实现核心，AI 负责讲解、Review 和辅助测试。
+1. 已选显式返回暂停状态的方案。保留现有 `AgentRunner.run()` 和 `AgentResult` 供评测和子 Agent 使用。拟新增 `AgentRunOutcome`、`ResumeOptions`、`ResumableAgentRunner` 和 `TaskConfig`，接口尚未写入仓库。
+2. 首先用 `MemorySaver` 和按任务 ID 索引的内存配置验证 `start()` 与 `resume()`。按同一 `thread_id` 恢复，先识别中断，再检查最终正文。恢复时沿用原任务预算及输出目录，重新核验当前权限，单次调用传入新的 signal 和 onEvent。
+3. **停止条件**：Mock 模型一读两写，暂停时未写文件，批准 A、拒绝 B 后只有 A 落盘，读取只执行一次，三条结果顺序正确。达到条件即收尾。Session 和 CLI 可留到下一次，只有 completed 才提交历史。
 
-- 已讨论的方案是在独立 Graph 节点等待人工决定，批准绑定具体目标与内容，执行前再次核验。把已完成结果和待审批调用分开保存。
-- 每个调用按原始 ID 关联结果，拒绝也有对应结果。区分审批超时与整次任务取消，具体超时策略待定。
-- 恢复时需处理发布已成功、结果尚未保存的情况。重启 CLI 会分配新目录，需明确如何识别原目标，避免把旧批准用于新目录。
+## Day25-A/B 已完成与边界
 
-## Day24 已完成与边界
+- `3a98bec` 已接通五个工具节点。直接执行、用户拒绝及策略拒绝最终按原始调用顺序汇总。审批节点在恢复时重放，requestId 已在前一阶段生成。
+- 正式 Runtime 仍使用 `.compile()`，审批路径会报 `No checkpointer set`。临时加 Checkpointer 后，现有 `run()` 仍会将暂停误判为 `No content in assistant message`。完整 Resume 仅在临时验证中通过。
+- 测试工具显式授权后，82 个文件、2414/2414 通过。源码和四个修改的测试文件分别通过类型检查。未修改生产默认权限，未授权的 MCP 和子 Agent 工具仍可能被拒绝。
+- 后续核对 Guard 使用的目录与工具实际绑定目录，避免独立配置不一致。文件系统异常可能暴露绝对路径，需统一脱敏。已落盘但未保存执行结果时，恢复可能重试。不得把 EEXIST 直接当作成功。旧 `executeTools` 已解除注册，暂保留方法。
+
+## Day24 历史记录（审批接入前）
 
 - `npm run dev -- --allow-create-file` 启用本进程的写入能力。输出路径见启动日志。默认不注册，开启后通过 `createBuiltinRegistry` 加入首轮工具。读取范围仍为 `src/`。
 - `resolveSafeCreatePath` 限定单层文件名，`createFileTool` 限制 UTF-8 正文最多 64 KiB，`atomicCreateFile` 先暂存再通过硬链接发布。禁止覆盖，已提交文件不会随 Session 失败回滚。
@@ -38,7 +43,7 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 - ContextManager 共享启发式估算器，CLI 实验配置 327680/40960/20480；Day20 已接入两级模型可见工具正文预算及压力裁剪，仍超限时失败；保留可容纳的连续历史后缀。Day21 已做新的有界 Review，完成情况与事实准确性需分开评估，原 Day10 同口径复测未确认。
 - 内置源码读取工具使用 SafePath、扩展名及敏感文件名限制，64 KiB 读取限制及按行切片（默认200、最多500行）；ripgrep 字面量搜索、结果截断、子进程输出预算与 Signal。不是生产沙箱。
 - Skills 已支持用户/项目多目录、原子快照、真实路径与文件校验、动态刷新和上下文同步；发现仍读取整个文件，正文不预先注入模型上下文。
-- Day 11/12 Checkpoint、SQLite、Interrupt/HITL 仍为 Playground；Day 12 收尾专项复测无独立记录。Day 13/14 独立子 Agent 上下文、Scoped Registry、Subagent Tool 与父子 Graph Mock 集成已完成；正式 CLI 默认 Subagent、持久化子任务、Global Budget/HITL 未实现。参见对应学习日记。
+- Day 11/12 的 SQLite 恢复实验仍在 Playground，正式 Graph 已有审批节点；Day 12 收尾专项复测无独立记录。Day 13/14 独立子 Agent 上下文、Scoped Registry、Subagent Tool 与父子 Graph Mock 集成已完成；正式 CLI 默认 Subagent、持久化子任务、Global Budget/HITL 未实现。参见对应学习日记。
 
 ## 未完成事项与边界
 
@@ -53,4 +58,4 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 
 ## 新会话提示词
 
-继续 dev-agent 的 Day25。按交接快照先串讲一次混合工具调用从暂停到恢复的过程，讨论审批如何绑定操作、如何防止重复写入。一次推进一个任务，先让我设计 State 和接口。
+继续 dev-agent Day25-C。先回顾显式暂停协议，再从 agent.ts 的四个类型开始。今天只以进程内恢复为目标，最多 2–3 小时，不追加 CLI 或 SQLite。

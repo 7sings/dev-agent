@@ -71,7 +71,9 @@ Day21 按一个真实有界 Review 任务验证已有能力组合：证据质量
 | 22 | Evaluation | 固定 Dataset、规则/轨迹评测、真实双 Runtime 对照、实验元数据和 JSON 报告；实际 Usage 延至 Day27 | 完成，62/62 专项；Day23 补测 2298/2298；最后双 Runtime 4/4、16/16 Check |
 | 23 | Runtime Migration | 根据评测结果将 Graph 逐步设为默认，保留 AgentRunner 抽象；功能与失败/取消契约通过后再退役 Legacy，Git 历史保留其学习实现 | 完成，四组真实对照各 16/16；退役后 2288/2288 |
 | 24 | File Mutation & Security | 显式启用 `create_file`，在独立临时目录内创建 UTF-8 文本。限制路径和字节数，原子发布并拒绝覆盖 | 完成，2328/2328，真实 CLI 验证通过 |
-| 25 | Human-in-the-loop | 将 Day11/12 Checkpoint、Interrupt/Resume 与审批正式接入 Graph；拒绝、取消、修改方案、恢复及审批后文件变化等失败路径，审批绑定具体操作与内容 | 计划 |
+| 25-A | 审批与权限 | 操作快照、整批校验、Policy 和 Guard | 已完成 |
+| 25-B | Graph 审批流程 | 拆分工具节点，按原始顺序收集结果，验证混合审批 | 已完成，2414/2414 |
+| 25-C | Checkpoint 与恢复 | 先验证进程内暂停恢复，再接入 Session 与 CLI | 待开始，可分次完成 |
 | 26 | Subagent Collaboration | 复用 Day13/14 子 Agent，以独立只读 Reviewer 审查修改，基于实际文件与测试结果验证；AI Review 不替代用户授权 | 计划 |
 | 27 | Observability & Reliability | 利用 AgentEvent 扩展工具开始/结束、耗时、实际 Usage、成本与 Trace；按 Day22 数据决定是否加入重复探索硬检测及停止策略 | 计划 |
 | 28 | Integrated Practice | 选择一个有界需求，完成理解→探索→方案→审批→修改→Review→验证交付；部署、文档与最终复盘 | 计划 |
@@ -90,7 +92,11 @@ Day23 第一 Task：先清点 AgentRunner/Session、Runtime、公共可靠性、
 
 CLI 通过 `--allow-create-file` 授权整个进程，每次启动分配独立目录。真实模型创建了 `hello.ts`，已在文件系统核对内容。保留通用文本格式，暂不支持编辑、覆盖或写入项目源码。详见 [Day24](learning/day24.md)。
 
-Day25 先设计一次审批对应的操作、内容和状态，再接入 Graph 的暂停与恢复。用同一批次中一次读取、一次批准创建和一次拒绝创建验证结果关联，并检查恢复时是否重复执行已提交的写入。
+### Day25 阶段结果（2026-12-24）
+
+[Day25 学习日记](learning/day25.md)记录了审批与 Graph 重构。临时副本已验证混合审批，正式 CLI 仍缺 Checkpointer 和恢复入口。后续每次学习按 2–3 小时安排，提前说明验收点，到点后顺延。课程编号可以跨多个学习日。
+
+Day25-C 首次只做内存恢复。以同一任务暂停、批准 A、拒绝 B、恢复后读取不重放为停止条件。后续再做 Session 历史提交和 CLI 交互。SQLite 跨进程恢复、修改后重审、审批过期和崩溃后的写入核对另行安排。
 
 ### 迁移与写入边界
 

@@ -188,6 +188,7 @@ function setup(
     parentRegistry.register(
         defineTool({
             name: 'search_code',
+            permission: 'allow',
             description: 'Search source code',
             parameters: z.strictObject({
                 query: z.string().min(1),
@@ -220,7 +221,7 @@ function setup(
         },
     });
 
-    parentRegistry.register(delegationTool);
+    parentRegistry.register({ ...delegationTool, permission: 'allow' });
 
     const parentRuntime = new GraphAgentRuntime(
         parent.llm,

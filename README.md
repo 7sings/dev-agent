@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day 24 / 28 完成。CLI 可在隔离目录内创建文本文件，下一阶段为 Day25 逐次审批与恢复。**
+**当前进度：Day25-A/B 已完成审批协议、工具权限和 Graph 节点改造。Day25-C 将接入暂停恢复与 CLI 审批，当前 CLI 暂时无法完成文件创建。**
 
 ## 功能
 
@@ -379,7 +379,9 @@ Day19 真实实验：本地 Ollama bge-m3，`src/` 101 文件、702 Chunk（1200
 
 ### GraphAgentRuntime 与公共能力
 
-GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool_calls 路由到 executeTools 或 finalizeSuccess，工具节点结束后按迭代预算回到模型或 finalizeFailure。messages 追加、iterations/toolCalls 累加使用 ReducedValue；response/content 覆盖更新。每次 invoke 独立传入 State、Runtime Context 和 signal，recursionLimit = maxIterations * 2 + 5 并校验安全整数。工具仍串行，保留原有默认预算语义及可选最终轮次预留策略，无需修改 Graph 拓扑。无 Checkpoint。
+GraphAgentRuntime 在构造时编译 StateGraph。模型直接回答时进入 `finalizeSuccess`。有工具调用时，`prepareTools` 按本轮可用工具和权限分类，`executeDirectTools` 先处理允许直接执行的调用。有待审批操作时再经过 `humanApproval` 与 `executeApprovedTools`。两条路径都由 `collectResults` 按原始调用顺序追加消息、累加已处理调用数并清空本轮审批状态，随后按预算继续或进入 `finalizeFailure`。
+
+工具仍串行执行。每次调用传入 State、Runtime Context 和 signal，`recursionLimit = maxIterations * 6 + 5`。正式 Graph 尚未启用 Checkpointer。
 
 `agent-support.ts` 提供 resolveAgentOptions、completeWithReliability、executeToolCall，提供参数归一化、超时/重试、工具协议与取消机制；Graph 特有预算保留在编排层。
 
@@ -387,7 +389,7 @@ GraphAgentRuntime 在构造时编译 StateGraph；callModel 根据 response.tool
 
 `src/utils/reliability.ts` 提供 `abortableSleep(ms, signal?)`、`withTimeout(task, {timeoutMs, signal?})`、`retry(task, options)` 及 `TimeoutError`。withTimeout 为每次执行创建内部 Controller，传播外部取消，使用 Promise.race 结束等待，finally 清理定时器及监听器；底层任务必须协作响应 Signal 才能停止自身工作。retry 使用有限次数和有上限的指数退避，取消优先于结果或重试。
 
-CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具默认只读，显式启用 `--allow-create-file` 后可在隔离目录新建文件；MCP 白名单按配置开放工具（Chrome DevTools 实验含页面交互），但不构成第三方进程权限隔离。
+CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具默认只读，`--allow-create-file` 仅注册需要审批的创建工具；MCP 白名单按配置开放工具（Chrome DevTools 实验含页面交互），但不构成第三方进程权限隔离。
 
 CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、GraphAgentRuntime 与工具层传递 Signal 并在关键异步边界检查。普通纯文本 chat/streamChat 尚未接入自研可靠性策略；Agent complete/streamComplete 共用可靠性，已发出非空正文后禁止重试，避免重复或混合内容。
 
@@ -437,7 +439,7 @@ MCP 是外部能力接入协议，Function Calling 是模型工具调用机制�
 
 根目录可选 `plugins.json` 声明 `enabledPlugins`（缺失或空列表默认禁用）。`plugins/<name>/plugin.json` 声明版本、描述及相对 MCP 配置/Skill 路径；严格校验名称、文件大小、真实路径与目标类型。PluginManager 启动时按配置顺序初始化各 MCP Manager，再统一发现 Skill；失败尽力回滚已注册 MCP 工具，保留旧 Skill 快照。退出时关闭插件与宿主 MCP 连接。仅限可信本地插件，不提供沙箱、热卸载或运行时安装；MCP command/args 相对当前工作目录执行。
 
-Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`initialActiveTools` 未指定时兼容全部工具，显式空数组不暴露工具。CLI 默认提供六个初始工具（时间、目录、文件读取、代码搜索、load_skill、search_tools）。启用 `--allow-create-file` 后，`create_file` 也在首轮可用。关闭时内置创建工具不注册，`search_tools` 无法将其激活。`search_tools` 先 trim/lowercase 后按空白分词去重，名称完全匹配加10分，每个关键词命中名称加3分、否则命中描述加1分，过滤零分、全候选排序后截取 limit，返回名称和描述（默认 10，最多 20）；仅可信搜索工具的合法成功结果可累计激活已注册名称。下一轮才暴露新增 Schema；同一轮执行按该轮 Schema 名称快照校验，未激活调用拒绝。每轮按实际 Schema 重算上下文预算。激活不是授权白名单，全部已注册工具仍可被发现。新 run 重置激活集合，历史仍保留。
+Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`initialActiveTools` 未指定时兼容全部工具，显式空数组不暴露工具。CLI 默认提供六个初始工具（时间、目录、文件读取、代码搜索、load_skill、search_tools）。启用 `--allow-create-file` 后，模型首轮也能看到 `create_file`。关闭时内置创建工具不注册，`search_tools` 无法将其激活。`search_tools` 先 trim/lowercase 后按空白分词去重，名称完全匹配加10分，每个关键词命中名称加3分、否则命中描述加1分，过滤零分、全候选排序后截取 limit，返回名称和描述（默认 10，最多 20）；仅可信搜索工具的合法成功结果可累计激活已注册名称。下一轮才暴露新增 Schema；同一轮执行按该轮 Schema 名称快照校验，未激活调用拒绝。每轮按实际 Schema 重算上下文预算。激活不是授权白名单，全部已注册工具仍可被发现。新 run 重置激活集合，历史仍保留。
 
 示例插件见 [demo-plugin](plugins/demo-plugin/README.md)。从仓库根目录启动，将 `demo-plugin` 加入本地 `plugins.json` 的 enabledPlugins 后，可用 `/skills` 和 `demo-plugin-check` 完成真实 MCP + Skill + 动态激活自检；移除启用项并重启即可禁用。默认不启用示例。
 
@@ -524,17 +526,17 @@ AGENT_RUNTIME=graph npm run dev
 # 可选流式 Agent（默认关闭）
 AGENT_STREAM=1 npm run dev
 
-# 允许本次进程在独立临时目录中创建文件
+# 仅供调试注册和工具可见性，审批恢复尚未接通
 npm run dev -- --allow-create-file
 ```
 
 AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日志显示当前 Runtime。
 
-#### 创建并查看文件
+#### 文件创建与审批（开发中）
 
-启用后，先看启动日志里的 `[create_file] 输出目录`，再输入“帮我创建一个 hello.ts 文件，实现一个两数相加的函数”。每次启动都会在系统临时目录下新建一个 `dev-agent-artifacts-*` 目录。项目目录里看不到生成的文件，重新启动也会换目录。
+`--allow-create-file` 会创建隔离临时目录并打印路径。Day25-B 已将 `create_file` 接入审批分支。当前 CLI 到达 `interrupt()` 时会报 `No checkpointer set`，无法完成写入。Day24 日记中的 `hello.ts` 验证发生在引入审批之前。
 
-在 macOS 上，把日志里的完整目录路径粘贴到 Finder 的“前往文件夹”（⇧⌘G），打开 `hello.ts` 核对内容。需要长期保留时请另行保存。启动开关对整个进程有效，当前没有逐次审批。
+可用 `npm test -- tests/core/approval.test.ts tests/core/tool-policy.test.ts tests/core/tool-guard.test.ts` 离线验证审批和权限模块。未声明权限的工具默认需要审批，宿主不支持其审批时会拒绝调用。这也影响已注册但未声明权限的 MCP 和子 Agent 工具。
 
 ### 4. Function Calling 实验
 
@@ -651,7 +653,7 @@ npx tsc --noEmit
 | get_current_time | 获取指定时区的当前时间 |
 | list_directory | 查看 src 内的目录结构 |
 | read_file | 读取 src 内允许的 UTF-8 文本文件 |
-| create_file | 可选。在本次启动的隔离目录中新建 UTF-8 文本，禁止覆盖 |
+| create_file | 可选注册。底层支持在隔离目录新建 UTF-8 文本，CLI 暂缺审批恢复 |
 | search_code | 在 src 及子目录搜索字面量文本，返回路径、行号、代码与截断标记 |
 | load_skill | 加载已发现 Skill 的完整指令 |
 | mcp_project-info_get_project_info | 查询项目基本信息、依赖或 npm scripts |
@@ -727,6 +729,8 @@ npm run test:coverage
 ```
 
 ### 测试结果
+
+Day 25-A/B（2026-12-24）新增 86 个审批与权限测试。适配测试工具权限后，全量 82 个文件、2414/2414 通过。详见 [Day25](docs/learning/day25.md)。
 
 Day 24（2026-12-23）完成隔离文件创建。全量 79 个测试文件、2328/2328 通过，源码及新增注册测试类型检查通过。真实 CLI 用两轮模型调用创建 `hello.ts`，已核对文件内容。详见 [Day24](docs/learning/day24.md)。
 
@@ -922,6 +926,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 | Day 22：Evaluation | 主体完成，62/62 专项；双 Runtime 冒烟评测、轨迹检查、报告持久化；全量 2298/2298（Day23 补测） | [学习日记](docs/learning/day22.md) |
 | Day 23：Runtime Migration | 完成；迁移前 2304/2304，退役后 2288/2288；双 Runtime 四组各 16/16 | [学习日记](docs/learning/day23.md) |
 | Day 24：File Mutation & Security | 完成。隔离创建、拒绝覆盖、取消与并发测试、真实 CLI 验证 | [学习日记](docs/learning/day24.md) |
+| Day 25：Human-in-the-loop | A/B 完成，C 待接入 Checkpoint、Resume 和 CLI 审批 | [学习日记](docs/learning/day25.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -938,7 +943,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 - 工具发现已支持多关键词评分，但短词/常见词可能激活无关工具、跨语言语义仍不足；Day21 真实样本发现次数下降但任务耗尽。更系统的召回/精度与完成率评测、阈值、LLM 或 Embedding 检索、停止策略待研究。
 - Plugin 启动时连接并注册全部启用 MCP；尚无懒连接、运行时注册/卸载、tools/list_changed 同步或显式信任审批。路径校验和回滚不是 OS 沙箱或外部事务；激活集合不是授权边界。完整工具结果仍可能膨胀或暴露敏感 URL 参数，模型可见正文已有两级预算，原始执行/存储预算、脱敏和日志分级待补。
 
-- GraphAgentRuntime 已集成真实模型/工具与 CLI；Graph 为唯一 Runtime，Legacy 已退役。正式 Runtime 尚无 Checkpoint、HITL；流式工具对话已可选开启；Subagent Adapter 已实现并通过 Mock 集成验证，尚未验证真实多 Agent 模型请求；SQLite 持久化与人工审批已在独立 Playground 验证；审批参数绑定与统一任务接口仅设计，尚无多进程互斥、持久化会话版本或工具幂等性保障。节点失败不会回滚外部工具副作用。
+- Graph 是唯一 Runtime。审批参数绑定和执行前复核已实现，正式 Checkpoint、恢复接口、CLI 审批及跨进程恢复仍待接入。SQLite 实验仅在 Playground 验证。尚无工具幂等性保障，Session 失败不会撤销已提交的文件。
 
 - MCP 已支持 Signal 透传和注册状态回滚；协作取消不保证任意第三方工具停止。关闭失败未追踪，正在执行的任务尚无优雅关闭机制；异常退出检测和自动重连待实现。
 - MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/执行级输出预算、可信进程隔离和 SDK 自动分页边界实测待补。

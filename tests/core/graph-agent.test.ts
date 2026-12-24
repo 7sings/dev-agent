@@ -37,6 +37,7 @@ function setup(context?: ContextManager) {
     const registry = new ToolRegistry();
     const execute = vi.fn(async (args: { value: string }, _signal?: AbortSignal): Promise<unknown> => args.value);
     registry.register(defineTool({
+        permission: 'allow',
         name: 'echo', description: 'Echo a value',
         parameters: z.strictObject({ value: z.string() }), execute,
     }));
