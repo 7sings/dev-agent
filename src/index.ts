@@ -105,7 +105,7 @@ try {
     throw new Error(`Invalid AGENT_RUNTIME: ${runtimeMode}`);
   }
 
-  const agent: AgentRunner = new GraphAgentRuntime(llm, registry, contextManager);
+  const agent: AgentRunner = new GraphAgentRuntime(llm, registry, contextManager, artifactRoot);
   console.log(`[Runtime] ${runtimeMode}`);
 
   const basePrompt = ['你是一个专业的前端研发助手。',

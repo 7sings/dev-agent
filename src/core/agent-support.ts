@@ -216,6 +216,21 @@ export type ToolMessage = Extract<
     content: string;
 };
 
+export function createFailedToolMessage(
+    toolCallId: string,
+    reason: string,
+): ToolMessage {
+    const result: ToolExecutionResult = {
+        success: false,
+        error: reason,
+    };
+
+    return {
+        role: 'tool',
+        tool_call_id: toolCallId,
+        content: JSON.stringify(result),
+    };
+}
 export async function executeToolCall(
     registry: ToolRegistry,
     toolCall: ChatCompletionMessageToolCall,
@@ -307,11 +322,12 @@ export async function executeToolCall(
 
         // 构造失败的 ToolExecutionResult
         // 序列化赋值给 content
-        const result: ToolExecutionResult = {
-            success: false,
-            error: (error instanceof Error ? error.message : String(error)),
-        };
-        content = JSON.stringify(result);
+        return createFailedToolMessage(
+            toolCall.id,
+            error instanceof Error
+                ? error.message
+                : String(error),
+        );
     }
 
 

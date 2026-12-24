@@ -5,9 +5,11 @@ import {
     StateGraph,
     START,
     END,
+    interrupt,
 } from '@langchain/langgraph';
 
 import type {
+    ChatCompletionMessageFunctionToolCall,
     ChatCompletionTool,
 } from 'openai/resources';
 
@@ -25,10 +27,12 @@ import type {
 import {
     completeWithReliability,
     createActiveToolSet,
+    createFailedToolMessage,
     executeToolCall,
     extractDiscoveredToolNames,
     FINALIZATION_PROMPT,
     resolveAgentOptions,
+    type ToolMessage,
 } from './agent-support.js';
 
 import { z } from 'zod';
@@ -50,11 +54,18 @@ import type { ToolRegistry } from '../tools/registry.js';
 import type { ContextManager } from './context-manager.js';
 import { ActiveToolSet } from '../tools/active-tool-set.js';
 import type { AgentEventHandler } from './agent-events.js';
+import { createPendingApproval, validateApprovalResponse, type ApprovalDecision, type ApprovalRequest, type PendingApproval } from './approval.js';
+import { evaluateToolPolicy, type ToolPolicyContext } from './tool-policy.js';
+import { randomUUID } from 'node:crypto';
+import { guardApprovedTool } from './tool-guard.js';
 
 const RuntimeContextSchema = z.object({
     llmTimeoutMs: z.number().int().positive(),
     llmMaxRetries: z.number().int().nonnegative(),
     toolTimeoutMs: z.number().int().positive(),
+    policyContext: z.custom<ToolPolicyContext>(),
+    artifactRoot: z.string().optional(),
+    taskId: z.string().min(1),
     onEvent: z.custom<AgentEventHandler>(
         value => typeof value === 'function'
     ).optional(),
@@ -67,6 +78,15 @@ type RuntimeContext = z.infer<
 
 type NodeConfig =
     LangGraphRunnableConfig<RuntimeContext>;
+
+
+type ToolResults = Record<string, ToolMessage>;
+
+type ToolResultsUpdate =
+    | { type: 'merge'; results: ToolResults }
+    | { type: 'reset' };
+
+
 
 const AgentState = new StateSchema({
 
@@ -120,10 +140,77 @@ const AgentState = new StateSchema({
     roundToolNames: z.array(z.string()).default(() => []),
 
     reserveFinalIteration: z.boolean().default(false),
+
+    approvalRequest: z.custom<ApprovalRequest>()
+        .nullable()
+        .default(null),
+
+    approvalDecisions: z.record(
+        z.string(),
+        z.custom<ApprovalDecision>()
+    ).default(() => ({})),
+
+    directToolCallIds: z.array(z.string()).default(() => []),
+
+    completedToolResults: new ReducedValue<
+        ToolResults,
+        ToolResultsUpdate
+    >(
+        z.record(
+            z.string(),
+            z.custom<ToolMessage>()
+        ).default(() => ({})),
+        {
+            inputSchema: z.custom<ToolResultsUpdate>(),
+
+            reducer: (current, update) => {
+                if (update.type === 'reset') {
+                    return {};
+                } else {
+                    const { results } = update;
+                    for (const key of Object.keys(results)) {
+                        if (Object.hasOwn(current, key)) {
+                            throw new Error(`Duplicate tool call result: ${key}`);
+                        }
+                    }
+                    return {
+                        ...current,
+                        ...results
+                    }
+                }
+            },
+        }
+    ),
 });
 
 type State = typeof AgentState.State;
+type StateUpdate = typeof AgentState.Update;
 
+
+function assertFunctionCalls(
+    calls: ChatCompletionMessageToolCall[],
+    signal?: AbortSignal
+): asserts calls is ChatCompletionMessageFunctionToolCall[] {
+    const seen = new Set<string>();
+
+    for (const call of calls) {
+        signal?.throwIfAborted();
+
+        if (call.type !== 'function') {
+            throw new Error(`Invalid call type: ${call.type}`);
+        }
+
+        if (typeof call.id !== 'string' || !call.id.trim()) {
+            throw new Error('Invalid tool call ID');
+        }
+
+        if (seen.has(call.id)) {
+            throw new Error(`Duplicate tool call ID: ${call.id}`);
+        }
+
+        seen.add(call.id);
+    }
+}
 
 export class GraphAgentRuntime implements AgentRunner {
     private readonly graph: ReturnType<
@@ -133,6 +220,7 @@ export class GraphAgentRuntime implements AgentRunner {
         private readonly llm: LLMClient,
         private readonly registry: ToolRegistry,
         private readonly contextManager?: ContextManager,
+        private readonly artifactRoot?: string,
     ) {
         this.graph = this.buildGraph();
 
@@ -148,7 +236,11 @@ export class GraphAgentRuntime implements AgentRunner {
                 'callModel',
                 this.callModel.bind(this)
             )
-            .addNode('executeTools', this.executeTools.bind(this))
+            .addNode('prepareTools', this.prepareTools.bind(this))
+            .addNode('executeDirectTools', this.executeDirectTools.bind(this))
+            .addNode('humanApproval', this.humanApproval.bind(this))
+            .addNode('executeApprovedTools', this.executeApprovedTools.bind(this))
+            .addNode('collectResults', this.collectResults.bind(this))
             .addNode('finalizeSuccess', this.finalizeSuccess.bind(this))
             .addNode('finalizeFailure', this.finalizeFailure.bind(this))
 
@@ -165,21 +257,20 @@ export class GraphAgentRuntime implements AgentRunner {
             // tools   -> executeTools
             // success -> finalizeSuccess
             .addConditionalEdges('callModel', this.routeModel.bind(this), {
-                'tools': 'executeTools',
+                'tools': 'prepareTools',
                 'success': 'finalizeSuccess'
             })
-
-
-            // executeTools 条件路由：
-            //
-            // continue  -> callModel
-            // exhausted -> finalizeFailure
-            .addConditionalEdges('executeTools', this.routeTools.bind(this), {
-                'continue': 'callModel',
-                'exhausted': 'finalizeFailure',
+            .addEdge('prepareTools', 'executeDirectTools')
+            .addConditionalEdges('executeDirectTools', this.routeApproval.bind(this), {
+                'direct': 'collectResults',
+                'approval': 'humanApproval',
             })
-
-
+            .addEdge('humanApproval', 'executeApprovedTools')
+            .addEdge('executeApprovedTools', 'collectResults')
+            .addConditionalEdges('collectResults', this.routeTools.bind(this), {
+                'continue': 'callModel',
+                'exhausted': 'finalizeFailure'
+            })
             // 两个 finalize 节点连接 END
             .addEdge('finalizeFailure', END)
             .addEdge('finalizeSuccess', END)
@@ -191,7 +282,7 @@ export class GraphAgentRuntime implements AgentRunner {
     private async callModel(
         state: State,
         config: NodeConfig,
-    ): Promise<Partial<State>> {
+    ): Promise<StateUpdate> {
         const { context, signal } = config;
 
         // 获取 config.context
@@ -350,7 +441,7 @@ export class GraphAgentRuntime implements AgentRunner {
         // 计算 recursionLimit
         // maxIterations * 2 + 5
         // 确保计算结果仍为安全整数
-        const recursionLimit = maxIterations * 2 + 5;
+        const recursionLimit = maxIterations * 6 + 5;
         if (!Number.isSafeInteger(recursionLimit)) {
             throw new Error(
                 `Invalid recursionLimit: ${recursionLimit}`
@@ -380,6 +471,13 @@ export class GraphAgentRuntime implements AgentRunner {
                     llmMaxRetries,
                     toolTimeoutMs,
                     onEvent: options.onEvent,
+                    policyContext: {
+                        deniedTools: new Set(),
+                        approvableTools: new Set(['create_file']),
+                        approvalRequiredTools: new Set(['create_file'])
+                    },
+                    taskId: randomUUID(),
+                    artifactRoot: this.artifactRoot
                 },
                 signal,
                 recursionLimit,
@@ -413,10 +511,424 @@ export class GraphAgentRuntime implements AgentRunner {
         }
     }
 
+    private async prepareTools(
+        state: State,
+        config: NodeConfig,
+    ): Promise<StateUpdate> {
+        const { roundToolNames, response } = state;
+        const { signal, context } = config;
+        if (!context) {
+            throw new Error('Missing runtime context');
+        }
+        const { artifactRoot, policyContext, taskId } = context;
+        const toolCalls = response?.tool_calls;
+
+        if (!toolCalls || toolCalls.length === 0) {
+            throw new Error('No tool calls to prepare');
+        }
+
+        const results = new Map<string, ToolMessage>();
+        const pendingApprovalList: PendingApproval[] = [];
+        const activeNames = new Set(roundToolNames);
+        const directToolCallIds: string[] = [];
+        assertFunctionCalls(toolCalls, signal);
+        for (const call of toolCalls) {
+            signal?.throwIfAborted();
+
+
+            const { name, arguments: rawArgs } = call.function;
+            // 检查激活状态
+            if (!activeNames.has(name)) {
+                results.set(
+                    call.id,
+                    createFailedToolMessage(
+                        call.id,
+                        `Tool is not active: ${name}`,
+                    ),
+                );
+                continue;
+            }
+            // 查找工具
+            const tool = this.registry.get(name);
+
+            if (!tool) {
+                results.set(
+                    call.id,
+                    createFailedToolMessage(
+                        call.id,
+                        `Tool "${name}" is not registered.`,
+                    ),
+                );
+                continue;
+            }
+            // 执行 Policy 判断
+            const policy = evaluateToolPolicy(
+                tool,
+                policyContext,
+            );
+            // 分类为 allow / ask / deny
+            if (policy.kind === 'deny') {
+                results.set(
+                    call.id,
+                    createFailedToolMessage(call.id, policy.reason),
+                );
+                continue;
+            } else if (policy.kind === 'allow') {
+                directToolCallIds.push(call.id);
+            } else if (policy.kind === 'ask') {
+                if (name !== 'create_file' || !artifactRoot) {
+                    results.set(
+                        call.id,
+                        createFailedToolMessage(
+                            call.id,
+                            `Approval is unavailable for tool "${name}".`,
+                        ),
+                    );
+                    continue;
+                }
+
+                try {
+                    const args: unknown = JSON.parse(rawArgs);
+
+                    const approval = await createPendingApproval(
+                        call.id,
+                        args,
+                        artifactRoot,
+                    );
+
+                    signal?.throwIfAborted();
+
+                    pendingApprovalList.push(approval);
+                } catch {
+                    signal?.throwIfAborted();
+
+                    results.set(
+                        call.id,
+                        createFailedToolMessage(
+                            call.id,
+                            `Failed to prepare approval for tool "${name}".`,
+                        ),
+                    );
+                }
+            }
+
+        }
+        return {
+            directToolCallIds,
+            approvalRequest: pendingApprovalList.length
+                ? {
+                    requestId: randomUUID(),
+                    taskId,
+                    pendingApprovalList,
+                }
+                : null,
+            completedToolResults: {
+                type: 'merge',
+                results: Object.fromEntries(results),
+            },
+        };
+    }
+
+    private async executeDirectTools(
+        state: State,
+        config: NodeConfig,
+    ): Promise<StateUpdate> {
+        // 获取 context 和 signal
+        const { context, signal } = config;
+        // 校验 context 与取消信号
+        if (!context) {
+            throw new Error('Missing runtime context');
+        }
+        signal?.throwIfAborted();
+
+        //  获取 toolCalls，调用 assertFunctionCalls
+        const { response } = state;
+        const toolCalls = response?.tool_calls;
+
+        if (!toolCalls || toolCalls.length === 0) {
+            throw new Error('No tool calls to execute');
+        }
+        assertFunctionCalls(toolCalls, signal);;
+        // 初始化 activeToolSet 和 activeNames
+        const activeToolSet = new ActiveToolSet(
+            state.activeToolNames
+        );
+
+        const activeNames: ReadonlySet<string> = new Set(
+            state.roundToolNames
+        );
+        // 初始化 directIds 和 results
+        const directIds = new Set(state.directToolCallIds);
+
+        const results = new Map<string, ToolMessage>();
+
+        const { policyContext, toolTimeoutMs } = context
+        for (const call of toolCalls) {
+            signal?.throwIfAborted();
+            //  跳过不在 directIds 中的调用
+            if (!directIds.has(call.id)) {
+                continue;
+            }
+            const { name } = call.function;
+            // 重新查找工具
+            const tool = this.registry.get(name);
+            if (!tool) {
+                results.set(
+                    call.id,
+                    createFailedToolMessage(
+                        call.id,
+                        `Tool "${name}" is not registered.`,
+                    ),
+                );
+                continue;
+            }
+            const policy = evaluateToolPolicy(
+                tool,
+                policyContext,
+            );
+            // 非 allow 生成失败消息并 continue
+            if (policy.kind !== 'allow') {
+                const reason = policy.kind === 'ask'
+                    ? `Tool "${name}" now requires approval. Please retry the operation.`
+                    : policy.reason;
+
+                results.set(
+                    call.id,
+                    createFailedToolMessage(call.id, reason),
+                );
+                continue;
+            }
+            const toolMessage = await executeToolCall(this.registry, call, {
+                timeoutMs: toolTimeoutMs,
+                signal,
+                activeNames
+            })
+            signal?.throwIfAborted();
+            // 处理 search_tools 动态发现
+            if (name === 'search_tools') {
+                const discoveryNames = extractDiscoveredToolNames(this.registry, toolMessage.content);
+                activeToolSet.activate(discoveryNames);
+            }
+            results.set(call.id, toolMessage);
+        }
+
+        // 返回 State 增量
+        return {
+            completedToolResults: {
+                type: 'merge',
+                results: Object.fromEntries(results),
+            },
+            activeToolNames: activeToolSet.list(),
+        };
+    }
+
+
+
+    private humanApproval(
+        state: State,
+        config: NodeConfig,
+    ): StateUpdate {
+        // 1. 检查取消信号
+        const { signal } = config;
+        signal?.throwIfAborted();
+        // 2. 获取并校验 approvalRequest
+        const { approvalRequest } = state;
+        if (!approvalRequest?.pendingApprovalList?.length) {
+            throw new Error('No pending approvals');
+        }
+        // 3. interrupt 暂停或获取恢复结果
+
+        const response: unknown = interrupt(approvalRequest);
+        // 4. 再次检查取消信号
+        signal?.throwIfAborted();
+
+        // 5. 校验审批结果
+        const approvalDecisions = validateApprovalResponse(approvalRequest, response);
+
+
+        // 6. 返回 State 增量
+        return { approvalDecisions };
+    }
+
+    private async executeApprovedTools(
+        state: State,
+        config: NodeConfig,
+    ): Promise<StateUpdate> {
+
+        const { context, signal } = config;
+        if (!context) {
+            throw new Error('Missing context!');
+        }
+
+        signal?.throwIfAborted();
+
+        const { approvalRequest, approvalDecisions } = state;
+        if (!approvalRequest?.pendingApprovalList?.length) {
+            throw new Error('No pending approvals to execute!');
+        }
+        const { pendingApprovalList, } = approvalRequest;
+        const activeNames: ReadonlySet<string> = new Set(
+            state.roundToolNames
+        );
+        const results = new Map<string, ToolMessage>();
+
+        function fail(toolCallId: string, reason: string): void {
+            results.set(
+                toolCallId,
+                createFailedToolMessage(toolCallId, reason),
+            );
+        }
+
+        const batch = pendingApprovalList.map(pendingApproval => {
+            signal?.throwIfAborted();
+
+            const id = pendingApproval.toolCallId;
+
+            const decision = Object.hasOwn(approvalDecisions, id)
+                ? approvalDecisions[id]
+                : undefined;
+
+            if (
+                !decision ||
+                decision.toolCallId !== id ||
+                decision.fingerprint !== pendingApproval.fingerprint
+            ) {
+                throw new Error(
+                    `Invalid or missing approval decision: ${id}`
+                );
+            }
+
+            return { pendingApproval, decision };
+        });
+
+        for (const { pendingApproval, decision } of batch) {
+            signal?.throwIfAborted();
+
+            const {
+                toolCallId: callId,
+                toolName,
+            } = pendingApproval;
+
+            if (decision.decision === 'rejected') {
+                fail(callId, decision.reason ?? 'Rejected by user.');
+                continue;
+            }
+            const tool = this.registry.get(toolName);
+
+            if (!tool) {
+                fail(callId, `Tool "${toolName}" is not registered.`);
+                continue;
+            }
+            const { artifactRoot, policyContext } = context;
+            if (!artifactRoot) {
+                fail(callId, 'Artifact root is unavailable.');
+                continue;
+            }
+            const guard = await guardApprovedTool({
+                tool,
+                policyContext,
+                pendingApproval,
+                decision,
+                artifactRoot,
+            });
+
+            signal?.throwIfAborted();
+            if (guard.kind === 'deny') {
+                fail(callId, guard.reason);
+                continue;
+            }
+            const toolCall: ChatCompletionMessageFunctionToolCall = {
+                id: callId,
+                type: 'function',
+                function: {
+                    name: toolName,
+                    arguments: pendingApproval.canonicalArgs,
+                },
+            };
+            const toolMessage = await executeToolCall(
+                this.registry,
+                toolCall,
+                {
+                    timeoutMs: context.toolTimeoutMs,
+                    signal,
+                    activeNames,
+                },
+            );
+            signal?.throwIfAborted();
+            results.set(callId, toolMessage);
+
+        }
+        return {
+            completedToolResults: {
+                type: 'merge',
+                results: Object.fromEntries(results),
+            },
+        };
+
+    }
+
+    private collectResults(
+        state: State,
+        config: NodeConfig,
+    ): StateUpdate {
+        // 由你实现
+        const { signal } = config;
+        signal?.throwIfAborted();
+        const toolCalls = state.response?.tool_calls;
+        if (!toolCalls || toolCalls.length === 0) {
+            throw new Error('No tool call results to collect');
+        }
+        assertFunctionCalls(toolCalls, signal)
+        const { completedToolResults } = state;
+        const orderedMessages: ToolMessage[] = [];
+        if (
+            Object.keys(completedToolResults).length !== toolCalls.length
+        ) {
+            throw new Error('Tool result count mismatch');
+        }
+        for (const call of toolCalls) {
+            const result = completedToolResults[call.id]
+            if (!Object.hasOwn(completedToolResults, call.id) || !result) {
+                throw new Error(`No tool call ${call.id} result!`);
+            }
+
+            if (result.role !== 'tool') {
+                throw new Error(`Invalid tool call result type`);
+            }
+            if (typeof result.content !== 'string') {
+                throw new Error('Invalid tool call result content');
+            }
+            if (call.id !== result.tool_call_id) {
+                throw new Error('tool_call id mismatch');
+            }
+
+
+            orderedMessages.push(result);
+        }
+
+        return {
+            messages: orderedMessages,
+
+            toolCalls: orderedMessages.length,
+
+            approvalRequest: null,
+
+            approvalDecisions: {},
+
+            directToolCallIds: [],
+
+            completedToolResults: {
+                type: 'reset',
+            },
+        };
+    }
+
+
+
     private async executeTools(
         state: State,
         config: NodeConfig,
-    ): Promise<Partial<State>> {
+    ): Promise<StateUpdate> {
         const { context, signal } = config;
 
 
@@ -529,6 +1041,15 @@ export class GraphAgentRuntime implements AgentRunner {
         return 'success';
     }
 
+    private routeApproval(
+        state: State,
+    ): 'approval' | 'direct' {
+        return state.approvalRequest?.pendingApprovalList.length
+            ? 'approval'
+            : 'direct';
+
+    }
+
 
     private routeTools(
         state: State,
@@ -548,7 +1069,7 @@ export class GraphAgentRuntime implements AgentRunner {
 
     private finalizeSuccess(
         state: State,
-    ): Partial<State> {
+    ): StateUpdate {
         const { response } = state;
 
         // 检查 state.response?.content
