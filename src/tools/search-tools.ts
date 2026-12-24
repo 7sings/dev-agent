@@ -74,6 +74,9 @@ export function createSearchToolsTool(
             limit: z.int().min(1).max(20).default(10)
         }),
 
+        permission: 'allow',
+
+
         async execute(args, signal) {
             const { query, limit } = args;
             // 检查取消信号

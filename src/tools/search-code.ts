@@ -202,6 +202,8 @@ export const searchCodeTool = defineTool({
         'Results may be truncated.',
 
     parameters: searchCodeParameters,
+    permission: 'allow',
+
 
     async execute(args, signal): Promise<SearchCodeResult> {
 

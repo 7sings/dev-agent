@@ -8,7 +8,9 @@ export const getCurrentTimeTool = defineTool({
 
     parameters: z.strictObject({
         timezone: z.string().regex(/\S/).describe('The timezone for which to get the current time')
-    }), // TODO
+    }),
+    permission: 'allow',
+
 
     async execute(args) {
 

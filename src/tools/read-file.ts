@@ -38,6 +38,8 @@ export const readFileTool = defineTool({
         limit: z.int().min(1).max(500).default(200)
             .describe('Maximum number of lines to read'),
     }),
+    permission: 'allow',
+
     async execute(args, signal) {
 
         const { path, startLine, limit } = args;

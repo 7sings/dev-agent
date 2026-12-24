@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Tool } from './types.js';
+import type { Tool, ToolPermission } from './types.js';
 import type { ChatCompletionFunctionTool } from 'openai/resources';
 
 export interface ToolDefinition<
@@ -10,6 +10,8 @@ export interface ToolDefinition<
     description: string;
 
     parameters: TSchema;
+
+    permission?: ToolPermission;
 
     execute(
         args: z.output<TSchema>,
@@ -22,7 +24,7 @@ export function defineTool<
 >(
     definition: ToolDefinition<TSchema>
 ): Tool {
-    const { name, description, parameters } = definition;
+    const { name, description, parameters, permission } = definition;
 
     // 将 Zod Schema 转换为 JSON Schema
     // 注意使用 io: 'input'
@@ -45,6 +47,7 @@ export function defineTool<
     return {
         name,
         schema,
+        permission,
         async execute(args: unknown, signal?: AbortSignal) {
             signal?.throwIfAborted();
             const safeArgs = parameters.parse(args);

@@ -24,6 +24,7 @@ export function createFileTool(
         description:
             'Create a new file in the authorized artifacts directory with the specified name and content. Supports arbitrary text-based file formats. Existing files cannot be overwritten.',
         parameters: createFileParamsSchema,
+        permission: 'ask',
 
         async execute(args, signal) {
             signal?.throwIfAborted();

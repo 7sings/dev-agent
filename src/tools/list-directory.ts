@@ -10,6 +10,7 @@ export const listDirectoryTool = defineTool({
     parameters: z.strictObject({
         path: z.string().regex(/\S/).describe('Relative path within the project')
     }),
+    permission: 'allow',
     async execute(args, signal) {
 
         const { path } = args;

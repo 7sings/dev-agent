@@ -19,6 +19,9 @@ export function createLoadSkillTool(
             name: z.string().min(1),
         }),
 
+        permission: 'allow',
+
+
         async execute(args, signal) {
             signal?.throwIfAborted();
 
