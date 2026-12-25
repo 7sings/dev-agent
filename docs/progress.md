@@ -1,19 +1,23 @@
 # 当前学习状态（交接快照）
 
-2026-12-25 · Day25-C 完成。下一次从 **Day26-A · Session 与 CLI 交互审批** 开始。
+2026-12-25 · Day26-A 完成。下一次从 **Day26-B · 独立只读 Reviewer** 开始。
 
 ## 下次会话起点
 
-先读 AGENTS.md、[路线图](roadmap.md) 和 [Day25 日记](learning/day25.md)。从 `src/index.ts` 追到 `src/core/session.ts` 的 `this.agent.run()`，对照 `src/core/agent.ts` 的接口和 `tests/core/graph-agent-hitl.test.ts`。学习者实现核心逻辑，AI 负责讲解、Review 和测试。
+先读 AGENTS.md、[路线图](roadmap.md) 和 [Day26 日记](learning/day26.md)，再回顾 Day13/14 的子 Agent、独立上下文和 Scoped Registry。学习者实现核心逻辑，AI 负责讲解、Review 和测试。按 2–3 小时安排，超时顺延。
 
-1. 先明确 Session 如何保存本轮临时消息。暂停期间不提交历史，最终完成后只提交一次。保留评测和子 Agent 使用的 `run()`。
-2. CLI 展示实际路径、内容和大小，逐项收集批准或拒绝，按最新请求循环恢复。明确取消或退出时谁负责释放暂停任务。
-3. **停止条件**：用 Mock 模型走通一读两写，CLI 批准 A、拒绝 B，只有 A 落盘，历史只提交一次。按 2–3 小时安排，超时顺延。批量快捷键、持久化和 Reviewer 分开做。
+建议先明确 Reviewer 能读取哪些实际产物、如何验证测试结果，再设计输入输出。优先验证只读权限和上下文隔离，避免仅凭主 Agent 的完成声明作出结论。用户仍负责写入审批。
+
+## Day26-A 验收结果
+
+- `57a90be` 接通 CLI 和 Session。复用同一个 readline 收集决定。通过 `onApproval` 执行多轮审批，恢复时使用 Runtime 返回的任务 ID。
+- 审批中按 Ctrl+C 会取消输入，Session 请求 Runtime 释放暂停任务，不提交本轮历史。拒绝单项会继续处理。已写入文件不会自动回滚。
+- `npm test -- tests/core/cli-approval.test.ts` 新增 15 项。Mock 模型、真实 readline 和临时目录验证了批准 A、拒绝 B、只读取一次。全量 84 个文件、2440/2440 通过。源码与新增测试通过严格类型检查。未运行真实模型 CLI。
 
 ## Day25 已完成与边界
 
 - `4bca3e2` 已接入进程内恢复。每个 Runtime 复用一个 `MemorySaver`，通过 `thread_id = taskId` 找回状态。恢复时沿用任务配置，重新传入 signal 和 onEvent。同一任务并发恢复会被拒绝。
-- 预校验失败可重试，二次暂停保留任务。完成或进入执行后失败会清理配置并尝试删除 checkpoint。旧 `run()` 遇到审批先清理再报错。CLI 还没有交互入口。
+- 预校验失败可重试，二次暂停保留任务。完成或进入执行后失败会清理配置并尝试删除 checkpoint。旧 `run()` 遇到审批先清理再报错。Day26-A 已由 Session 接管 CLI 审批循环。
 - 新增 11 项正式测试。全量 83 个文件、2425/2425 通过，源码和新增测试通过严格类型检查。使用 Mock 模型及真实临时目录，未调用外部模型。专项命令为 `npm test -- tests/core/graph-agent-hitl.test.ts`。
 - 未声明权限的工具默认需要审批，缺少审批支持时拒绝。未授权的 MCP 和子 Agent 工具仍可能被拒绝。
 - 后续核对 Guard 使用的目录与工具实际绑定目录，避免独立配置不一致。文件系统异常可能暴露绝对路径，需统一脱敏。已落盘但未保存执行结果时，恢复可能重试。不得把 EEXIST 直接当作成功。旧 `executeTools` 已解除注册，暂保留方法。
@@ -59,4 +63,4 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 
 ## 新会话提示词
 
-继续 dev-agent Day26-A。先看 ChatSession 与 CLI 如何调用 run，再设计审批循环和历史提交时机。按 2–3 小时安排，先完成逐项批准与拒绝，不扩展 SQLite 或 Reviewer。
+继续 dev-agent Day26-B。先复盘 Day13/14 子 Agent 的上下文隔离和工具范围，再设计只读 Reviewer 的最小验收任务。

@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day25 已完成 Graph 进程内人工审批。`start()` 和 `resume()` 支持多轮暂停与恢复。CLI 仍使用 `run()`，下一步接入交互审批。**
+**当前进度：Day26-A 已接通 CLI 逐项审批。Session 支持多轮暂停和恢复，任务完成后提交一次历史。下一步是独立只读 Reviewer。**
 
 ## 功能
 
@@ -359,7 +359,7 @@ Day19 真实实验：本地 Ollama bge-m3，`src/` 101 文件、702 Chunk（1200
 |---|---|
 | send() | 普通文本对话 |
 | streamSend() | 流式文本对话 |
-| sendWithTools(content, options?) | 支持工具调用的对话，透传 AgentOptions，提交前检查取消 |
+| sendWithTools(content, options?) | 接受 SessionOptions，可通过 onApproval 收集审批决定，提交前检查取消 |
 | getHistory() | 获取会话历史的独立副本 |
 | clear() | 清空历史并保留最新 System Prompt |
 | setSystemPrompt(prompt) | 空闲时替换首条 system message，保留后续历史 |
@@ -526,15 +526,26 @@ AGENT_RUNTIME=graph npm run dev
 # 可选流式 Agent（默认关闭）
 AGENT_STREAM=1 npm run dev
 
-# 仅注册工具，CLI 暂无审批交互
+# 注册文件创建工具，每次写入前由用户审批
 npm run dev -- --allow-create-file
 ```
 
 AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日志显示当前 Runtime。
 
-#### 文件创建与审批（开发中）
+#### 文件创建与审批
 
-运行 `npm run dev -- --allow-create-file` 会创建隔离临时目录、打印路径并注册 `create_file`。这个参数不会自动批准写入。当前 CLI 通过 `ChatSession` 调用 `run()`，遇到审批会清理任务并抛出 `Approval required. Use start() and resume().`。Day24 的 `hello.ts` 演示发生在接入审批之前。
+运行 `npm run dev -- --allow-create-file` 会创建隔离临时目录、打印路径并注册 `create_file`。这个参数不会自动批准写入。例如，输入“请创建 add.ts 和 subtract.ts，分别实现加法和减法”。模型请求创建文件时，终端显示工具名、绝对路径、UTF-8 字节数和内容预览。预览最多显示 20 行，每行最多 200 个 Unicode 码点。
+
+| 输入 | 效果 |
+| --- | --- |
+| `v` | 查看全文，继续等待当前文件的决定 |
+| `y` | 批准当前文件 |
+| `n` | 拒绝当前文件，模型会收到拒绝结果 |
+| Ctrl+C | 取消本轮任务，放弃未提交的会话历史 |
+
+同一批请求逐项询问，收齐决定后才恢复执行。等待审批时取消不会写入该批文件。已经提交的文件不会因后续取消或失败而自动删除。
+
+`ChatSession.sendWithTools()` 收到 `onApproval` 时负责循环处理暂停。没有回调时沿用 `run()`，遇到审批会清理任务并报错。
 
 在程序中使用同一个 `GraphAgentRuntime` 实例完成审批：
 
@@ -542,7 +553,7 @@ AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日�
 2. 为本批每个调用收集批准或拒绝决定，连同任务 ID、请求 ID 和对应指纹传给 `resume(taskId, response)`。预校验失败时可以更正后重试。
 3. 恢复后可能再次暂停。每轮使用最新的请求，直到 `completed` 才读取 `result`。重启进程后无法恢复。
 
-运行 `npm test -- tests/core/graph-agent-hitl.test.ts` 可离线验证完整流程。测试使用 Mock 模型和真实临时目录。
+运行 `npm test -- tests/core/graph-agent-hitl.test.ts tests/core/cli-approval.test.ts` 可离线验证完整流程。测试使用 Mock 模型和真实临时目录。
 
 可用 `npm test -- tests/core/approval.test.ts tests/core/tool-policy.test.ts tests/core/tool-guard.test.ts` 离线验证审批和权限模块。未声明权限的工具默认需要审批，宿主不支持其审批时会拒绝调用。这也影响已注册但未声明权限的 MCP 和子 Agent 工具。
 
@@ -661,7 +672,7 @@ npx tsc --noEmit
 | get_current_time | 获取指定时区的当前时间 |
 | list_directory | 查看 src 内的目录结构 |
 | read_file | 读取 src 内允许的 UTF-8 文本文件 |
-| create_file | 可选注册。底层支持在隔离目录新建 UTF-8 文本，Graph 支持审批恢复，CLI 交互待接入 |
+| create_file | 可选注册。底层支持在隔离目录新建 UTF-8 文本，CLI 逐项审批后创建，禁止覆盖 |
 | search_code | 在 src 及子目录搜索字面量文本，返回路径、行号、代码与截断标记 |
 | load_skill | 加载已发现 Skill 的完整指令 |
 | mcp_project-info_get_project_info | 查询项目基本信息、依赖或 npm scripts |
@@ -737,6 +748,8 @@ npm run test:coverage
 ```
 
 ### 测试结果
+
+Day 26-A（2026-12-25）新增 15 项 CLI 审批、Session 和取消测试。全量 84 个文件、2440/2440 通过。源码及新增测试通过严格类型检查。详见 [Day26](docs/learning/day26.md)。
 
 Day 25-C（2026-12-25）新增 11 项进程内审批与任务清理测试。全量 83 个文件、2425/2425 通过，源码和新增测试通过严格类型检查。详见 [Day25](docs/learning/day25.md)。
 
@@ -936,7 +949,8 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 | Day 22：Evaluation | 主体完成，62/62 专项；双 Runtime 冒烟评测、轨迹检查、报告持久化；全量 2298/2298（Day23 补测） | [学习日记](docs/learning/day22.md) |
 | Day 23：Runtime Migration | 完成；迁移前 2304/2304，退役后 2288/2288；双 Runtime 四组各 16/16 | [学习日记](docs/learning/day23.md) |
 | Day 24：File Mutation & Security | 完成。隔离创建、拒绝覆盖、取消与并发测试、真实 CLI 验证 | [学习日记](docs/learning/day24.md) |
-| Day 25：Human-in-the-loop | 完成进程内审批与恢复，下一步接入 Session 和 CLI | [学习日记](docs/learning/day25.md) |
+| Day 25：Human-in-the-loop | 完成进程内审批与恢复 | [学习日记](docs/learning/day25.md) |
+| Day 26-A：CLI 人工审批 | 完成逐项审批、多轮恢复、取消清理和历史提交 | [学习日记](docs/learning/day26.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
@@ -953,7 +967,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 - 工具发现已支持多关键词评分，但短词/常见词可能激活无关工具、跨语言语义仍不足；Day21 真实样本发现次数下降但任务耗尽。更系统的召回/精度与完成率评测、阈值、LLM 或 Embedding 检索、停止策略待研究。
 - Plugin 启动时连接并注册全部启用 MCP；尚无懒连接、运行时注册/卸载、tools/list_changed 同步或显式信任审批。路径校验和回滚不是 OS 沙箱或外部事务；激活集合不是授权边界。完整工具结果仍可能膨胀或暴露敏感 URL 参数，模型可见正文已有两级预算，原始执行/存储预算、脱敏和日志分级待补。
 
-- Graph 是唯一 Runtime。审批参数绑定和执行前复核已实现，`MemorySaver` 支持同一实例内恢复，CLI 审批及跨进程恢复仍待接入。SQLite 实验仅在 Playground 验证。尚无工具幂等性保障，Session 失败不会撤销已提交的文件。
+- Graph 是唯一 Runtime。审批参数绑定和执行前复核已实现，`MemorySaver` 支持同一实例内恢复，CLI 已支持审批，跨进程恢复仍待接入。SQLite 实验仅在 Playground 验证。尚无工具幂等性保障，Session 失败不会撤销已提交的文件。
 
 - MCP 已支持 Signal 透传和注册状态回滚；协作取消不保证任意第三方工具停止。关闭失败未追踪，正在执行的任务尚无优雅关闭机制；异常退出检测和自动重连待实现。
 - MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/执行级输出预算、可信进程隔离和 SDK 自动分页边界实测待补。

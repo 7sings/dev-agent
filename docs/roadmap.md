@@ -74,8 +74,8 @@ Day21 按一个真实有界 Review 任务验证已有能力组合：证据质量
 | 25-A | 审批与权限 | 操作快照、整批校验、Policy 和 Guard | 已完成 |
 | 25-B | Graph 审批流程 | 拆分工具节点，按原始顺序收集结果，验证混合审批 | 已完成，2414/2414 |
 | 25-C | Checkpoint 与恢复 | 同一 Runtime 内暂停、多轮恢复、任务清理与并发保护 | 已完成，2425/2425 |
-| 26-A | Session 与 CLI 审批 | 展示操作、逐项批准或拒绝、循环恢复，完成后提交一次历史 | 下一步 |
-| 26-B | Subagent Collaboration | 复用 Day13/14 子 Agent，以独立只读 Reviewer 审查修改，基于实际文件与测试结果验证；AI Review 不替代用户授权 | 计划 |
+| 26-A | Session 与 CLI 审批 | 展示操作、逐项批准或拒绝、循环恢复，完成后提交一次历史 | 已完成，2440/2440 |
+| 26-B | Subagent Collaboration | 复用 Day13/14 子 Agent，以独立只读 Reviewer 审查修改，基于实际文件与测试结果验证；AI Review 不替代用户授权 | 下一步 |
 | 27 | Observability & Reliability | 利用 AgentEvent 扩展工具开始/结束、耗时、实际 Usage、成本与 Trace；按 Day22 数据决定是否加入重复探索硬检测及停止策略 | 计划 |
 | 28 | Integrated Practice | 选择一个有界需求，完成理解→探索→方案→审批→修改→Review→验证交付；部署、文档与最终复盘 | 计划 |
 
@@ -97,7 +97,9 @@ CLI 通过 `--allow-create-file` 授权整个进程，每次启动分配独立�
 
 [Day25 学习日记](learning/day25.md)记录了审批协议、Graph 节点拆分和进程内恢复。正式 Runtime 已通过一读两写验收。批准 A、拒绝 B 后只有 A 落盘，读取未重放，工具结果按模型原始顺序收集。
 
-Day26 先接通 Session 和 CLI，再单独安排原计划的只读 Reviewer。每次按 2–3 小时安排，达到验收点后停止。SQLite 跨进程恢复、修改后重审、审批过期和崩溃后的写入核对另行安排。
+### Day26-A 阶段结果（2026-12-25）
+
+[Day26 学习日记](learning/day26.md)记录了 CLI 逐项审批与取消清理。已通过 Mock 模型的一读两写验证，审批过程中取消不会提交本轮历史或写入该批文件。Day26-B 单独安排只读 Reviewer。每次按 2–3 小时安排，达到验收点后停止。SQLite 跨进程恢复、修改后重审、审批过期和崩溃后的写入核对另行安排。
 
 ### 迁移与写入边界
 
