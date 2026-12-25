@@ -12,7 +12,6 @@ import { LLMClient } from './core/llm';
 import { ChatSession } from './core/session.js';
 
 import { GraphAgentRuntime } from './core/graph-agent.js';
-import type { AgentRunner } from './core/agent.js';
 import { buildSystemPrompt } from './core/system-prompt';
 
 import { createBuiltinRegistry } from './tools/builtins';
@@ -35,6 +34,7 @@ import { loadPluginConfig } from './plugins/config';
 import type { PluginInfo } from './plugins/manifest';
 
 import type { AgentEventHandler } from './core/agent-events';
+import { askApprovals } from './cli/approval';
 
 const PLUGINS_CONFIG_FILE = 'plugins.json';
 const PLUGINS_DIR = 'plugins';
@@ -105,7 +105,7 @@ try {
     throw new Error(`Invalid AGENT_RUNTIME: ${runtimeMode}`);
   }
 
-  const agent: AgentRunner = new GraphAgentRuntime(llm, registry, contextManager, artifactRoot);
+  const agent = new GraphAgentRuntime(llm, registry, contextManager, artifactRoot);
   console.log(`[Runtime] ${runtimeMode}`);
 
   const basePrompt = ['你是一个专业的前端研发助手。',
@@ -257,6 +257,7 @@ try {
                 llmTimeoutMs: 180_000,
                 initialActiveTools,
                 onEvent: streamingEnabled ? onEvent : undefined,
+                onApproval: (request, signal) => askApprovals(request, rl, signal),
               });
               if (!hasPrintedText) {
                 stdout.write(`助手: ${res}\n`);

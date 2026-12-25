@@ -80,6 +80,9 @@ export interface ResumableAgentRunner extends AgentRunner {
         response: ApprovalResponse,
         options?: ResumeOptions,
     ): Promise<AgentRunOutcome>;
+
+
+    cancelTask(taskId: string): Promise<void>;
 }
 
 export interface TaskConfig {

@@ -707,6 +707,21 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
         }
     }
 
+    async cancelTask(taskId: string): Promise<void> {
+        // 1. 检查任务是否存在，不存在直接返回
+        if (!this.taskConfigs.has(taskId)) {
+            return;
+        }
+        // 2. 检查任务是否正在恢复
+        //    如果正在恢复，抛出异常
+        if (this.resumingTasks.has(taskId)) {
+            throw new Error(`Task ${taskId} is resuming!`)
+        }
+
+        await this.cleanupTask(taskId);
+        // 3. 复用 cleanupTask
+    }
+
     private async prepareTools(
         state: State,
         config: NodeConfig,

@@ -1,15 +1,22 @@
 import type { Message } from '../types.js';
-import type { AgentOptions, AgentRunner } from './agent.js';
+import type { AgentOptions, AgentResult, ResumableAgentRunner } from './agent.js';
+import type { ApprovalRequest, ApprovalResponse } from './approval.js';
 import type { ContextManager } from './context-manager.js';
 import type { LLMClient } from './llm.js';
 
+
+export type ApprovalHandler = (request: ApprovalRequest, signal?: AbortSignal) => Promise<ApprovalResponse>;
+
+export interface SessionOptions extends AgentOptions {
+    onApproval?: ApprovalHandler;
+}
 export class ChatSession {
     private messages: Message[] = [];
 
     constructor(
         private readonly llm: LLMClient,
         systemPrompt: string,
-        private readonly agent: AgentRunner,
+        private readonly agent: ResumableAgentRunner,
         private readonly contextManager?: ContextManager,
 
     ) {
@@ -27,17 +34,74 @@ export class ChatSession {
             content: prompt,
         };
     }
-    async sendWithTools(content: string, options: AgentOptions = {}): Promise<string> {
-        options.signal?.throwIfAborted();
+    async sendWithTools(
+        content: string,
+        options: SessionOptions = {},
+    ): Promise<string> {
+        const { signal } = options;
+        // 1. 检查取消信号
+        signal?.throwIfAborted();
+        // 2. 构造 tempMessages
         const tempMessages: Message[] = [
             ...this.messages,
-            { role: 'user', content },
-        ];
+            { role: 'user', content }
+        ]
+        // 3. 解构 onApproval 和其余 AgentOptions
+        const { onApproval, ...agentOptions } = options;
+        let result: AgentResult;
+        // 4. 没有 onApproval，走原来的 run()
+        if (!onApproval) {
+            result = await this.agent.run(tempMessages, agentOptions);
+        } else {
+            // 5. 有 onApproval，调用 start()
+            let outcome = await this.agent.start(tempMessages, agentOptions);
+            // 6. 如果 interrupted，循环处理审批
 
-        const result = await this.agent.run(tempMessages, options);
-        options.signal?.throwIfAborted();
+            while (outcome.status === 'interrupted') {
+                const taskId = outcome.taskId;
+
+                try {
+                    // 检查取消信号
+                    signal?.throwIfAborted();
+
+                    // 调用 onApproval 获取审批结果
+                    const response = await onApproval(outcome.approvalRequest, signal);
+                    // 再次检查取消信号
+                    signal?.throwIfAborted();
+
+                    // 恢复 Graph
+                    outcome = await this.agent.resume(outcome.taskId, response, {
+                        signal,
+                        onEvent: agentOptions.onEvent,
+                    });
+                } catch (error) {
+                    try {
+                        await this.agent.cancelTask(taskId);
+                    } catch (cleanupError) {
+                        console.warn(
+                            `Failed to cancel task "${taskId}"`,
+                            cleanupError,
+                        );
+                    }
+
+                    throw error;
+                }
+
+            }
+            result = outcome.result;
+        }
+
+
+
+
+
+        // 7. 检查取消信号
+        signal?.throwIfAborted();
+
+        // 8. 提交会话历史
         this.messages = result.messages;
 
+        // 9. 返回最终回答
         return result.content;
     }
     async send(content: string): Promise<string> {
