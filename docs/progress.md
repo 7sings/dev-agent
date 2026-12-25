@@ -1,20 +1,21 @@
 # 当前学习状态（交接快照）
 
-2026-12-24 · Day25-A/B 完成。下一次从 **Day25-C 进程内暂停与恢复** 开始。
+2026-12-25 · Day25-C 完成。下一次从 **Day26-A · Session 与 CLI 交互审批** 开始。
 
 ## 下次会话起点
 
-先读 AGENTS.md、[路线图](roadmap.md)、[Day25 日记](learning/day25.md)，再看 `src/core/agent.ts`、`graph-agent.ts`、`session.ts` 和 Day12 的 Interrupt 实验。每次按 2–3 小时安排，先约定停止条件。学习者实现核心逻辑，AI 负责解释、Review 和测试。超时顺延，不因课程编号赶进度。
+先读 AGENTS.md、[路线图](roadmap.md) 和 [Day25 日记](learning/day25.md)。从 `src/index.ts` 追到 `src/core/session.ts` 的 `this.agent.run()`，对照 `src/core/agent.ts` 的接口和 `tests/core/graph-agent-hitl.test.ts`。学习者实现核心逻辑，AI 负责讲解、Review 和测试。
 
-1. 已选显式返回暂停状态的方案。保留现有 `AgentRunner.run()` 和 `AgentResult` 供评测和子 Agent 使用。拟新增 `AgentRunOutcome`、`ResumeOptions`、`ResumableAgentRunner` 和 `TaskConfig`，接口尚未写入仓库。
-2. 首先用 `MemorySaver` 和按任务 ID 索引的内存配置验证 `start()` 与 `resume()`。按同一 `thread_id` 恢复，先识别中断，再检查最终正文。恢复时沿用原任务预算及输出目录，重新核验当前权限，单次调用传入新的 signal 和 onEvent。
-3. **停止条件**：Mock 模型一读两写，暂停时未写文件，批准 A、拒绝 B 后只有 A 落盘，读取只执行一次，三条结果顺序正确。达到条件即收尾。Session 和 CLI 可留到下一次，只有 completed 才提交历史。
+1. 先明确 Session 如何保存本轮临时消息。暂停期间不提交历史，最终完成后只提交一次。保留评测和子 Agent 使用的 `run()`。
+2. CLI 展示实际路径、内容和大小，逐项收集批准或拒绝，按最新请求循环恢复。明确取消或退出时谁负责释放暂停任务。
+3. **停止条件**：用 Mock 模型走通一读两写，CLI 批准 A、拒绝 B，只有 A 落盘，历史只提交一次。按 2–3 小时安排，超时顺延。批量快捷键、持久化和 Reviewer 分开做。
 
-## Day25-A/B 已完成与边界
+## Day25 已完成与边界
 
-- `3a98bec` 已接通五个工具节点。直接执行、用户拒绝及策略拒绝最终按原始调用顺序汇总。审批节点在恢复时重放，requestId 已在前一阶段生成。
-- 正式 Runtime 仍使用 `.compile()`，审批路径会报 `No checkpointer set`。临时加 Checkpointer 后，现有 `run()` 仍会将暂停误判为 `No content in assistant message`。完整 Resume 仅在临时验证中通过。
-- 测试工具显式授权后，82 个文件、2414/2414 通过。源码和四个修改的测试文件分别通过类型检查。未修改生产默认权限，未授权的 MCP 和子 Agent 工具仍可能被拒绝。
+- `4bca3e2` 已接入进程内恢复。每个 Runtime 复用一个 `MemorySaver`，通过 `thread_id = taskId` 找回状态。恢复时沿用任务配置，重新传入 signal 和 onEvent。同一任务并发恢复会被拒绝。
+- 预校验失败可重试，二次暂停保留任务。完成或进入执行后失败会清理配置并尝试删除 checkpoint。旧 `run()` 遇到审批先清理再报错。CLI 还没有交互入口。
+- 新增 11 项正式测试。全量 83 个文件、2425/2425 通过，源码和新增测试通过严格类型检查。使用 Mock 模型及真实临时目录，未调用外部模型。专项命令为 `npm test -- tests/core/graph-agent-hitl.test.ts`。
+- 未声明权限的工具默认需要审批，缺少审批支持时拒绝。未授权的 MCP 和子 Agent 工具仍可能被拒绝。
 - 后续核对 Guard 使用的目录与工具实际绑定目录，避免独立配置不一致。文件系统异常可能暴露绝对路径，需统一脱敏。已落盘但未保存执行结果时，恢复可能重试。不得把 EEXIST 直接当作成功。旧 `executeTools` 已解除注册，暂保留方法。
 
 ## Day24 历史记录（审批接入前）
@@ -53,9 +54,9 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 
 - MCP：可信第三方版本固定、工具执行级输出预算（模型可见正文已有统一限制）、自动分页边界实测、异常退出检测/重连、关闭失败追踪、运行中调用优雅关闭。严格全有或全无初始化，可选 Server 降级尚未支持。当前关闭逻辑若注销意外抛错，仍需保证 Client 清理；本地注册事务不撤销外部副作用。
 - Context：真实 Tokenizer/Usage 校准、API 输出长度限制、JSON/Unicode 安全裁剪、自动重复探索停止、LLM Compaction、ArtifactStore、Prompt Cache 评测；完整历史持续增长，正文预算不限制工具执行/存储。
-- Runtime：整体 deadline、幂等性、Jitter/Retry-After、会话持久化/并发 CAS、正式 Checkpoint/HITL 与共享预算；普通纯文本 chat/streamChat 尚未接入自研可靠性；Agent 的 complete/streamComplete 已共用可靠性策略。
+- Runtime：整体 deadline、幂等性、Jitter/Retry-After、会话持久化/并发 CAS、跨进程审批恢复、暂停任务过期与共享预算；普通纯文本 chat/streamChat 尚未接入自研可靠性；Agent 的 complete/streamComplete 已共用可靠性策略。
 - LangGraph #3553 依赖版本及 Case 08 正式修复核验；历史覆盖率不是今日覆盖率。
 
 ## 新会话提示词
 
-继续 dev-agent Day25-C。先回顾显式暂停协议，再从 agent.ts 的四个类型开始。今天只以进程内恢复为目标，最多 2–3 小时，不追加 CLI 或 SQLite。
+继续 dev-agent Day26-A。先看 ChatSession 与 CLI 如何调用 run，再设计审批循环和历史提交时机。按 2–3 小时安排，先完成逐项批准与拒绝，不扩展 SQLite 或 Reviewer。
