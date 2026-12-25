@@ -1,5 +1,6 @@
 import type { Message } from '../types.js';
 import type { AgentEventHandler } from './agent-events.js';
+import type { ApprovalRequest, ApprovalResponse } from './approval.js';
 
 export interface AgentRunner {
 
@@ -48,3 +49,43 @@ export type ToolExecutionResult =
         success: false;
         error: string;
     };
+
+
+export type AgentRunOutcome =
+    | {
+        status: 'completed';
+        taskId: string;
+        result: AgentResult;
+    }
+    | {
+        status: 'interrupted';
+        taskId: string;
+        approvalRequest: ApprovalRequest;
+    };
+
+
+export interface ResumeOptions {
+    signal?: AbortSignal;
+    onEvent?: AgentEventHandler;
+}
+
+export interface ResumableAgentRunner extends AgentRunner {
+    start(
+        messages: Message[],
+        options?: AgentOptions,
+    ): Promise<AgentRunOutcome>;
+
+    resume(
+        taskId: string,
+        response: ApprovalResponse,
+        options?: ResumeOptions,
+    ): Promise<AgentRunOutcome>;
+}
+
+export interface TaskConfig {
+    readonly taskId: string;
+    readonly llmTimeoutMs: number;
+    readonly llmMaxRetries: number;
+    readonly toolTimeoutMs: number;
+    readonly artifactRoot?: string;
+}

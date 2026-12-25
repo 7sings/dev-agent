@@ -26,21 +26,25 @@ export const approvalResponseSchema = z.strictObject({
     taskId: z.string().regex(/\S/),
     decisions: z.array(approvalDecisionSchema).min(1),
 });
-export interface PendingApproval {
-    readonly toolCallId: string;
-    readonly toolName: string;
-    /** 经 Schema 校验并规范化后的参数快照（JSON 字符串），作为展示与执行的唯一事实来源 */
-    readonly canonicalArgs: string;
-    /** 对工具调用 ID、工具名称、规范化参数和绝对目标路径计算的 SHA-256 摘要 */
-    readonly fingerprint: string;
-    readonly absolutePath: string;
-}
 
-export interface ApprovalRequest {
-    requestId: string;
-    taskId: string;
-    pendingApprovalList: readonly PendingApproval[];
-}
+export const pendingApprovalSchema = z.strictObject({
+    toolCallId: z.string().regex(/\S/),
+    toolName: z.string().regex(/\S/),
+    canonicalArgs: z.string().min(1),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+    absolutePath: z.string().min(1),
+});
+
+export const approvalRequestSchema = z.strictObject({
+    requestId: z.string().regex(/\S/),
+    taskId: z.string().regex(/\S/),
+    pendingApprovalList: z.array(pendingApprovalSchema).min(1),
+});
+
+
+export type PendingApproval = z.infer<typeof pendingApprovalSchema>
+export type ApprovalRequest = z.infer<typeof approvalRequestSchema>
+
 
 export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;

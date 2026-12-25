@@ -6,6 +6,9 @@ import {
     START,
     END,
     interrupt,
+    isInterrupted,
+    INTERRUPT,
+    Command,
 } from '@langchain/langgraph';
 
 import type {
@@ -22,6 +25,10 @@ import type {
 } from 'openai/resources';
 
 import type {
+    AgentRunOutcome,
+    ResumableAgentRunner,
+    ResumeOptions,
+    TaskConfig,
     ToolExecutionResult,
 } from './agent.js';
 import {
@@ -32,6 +39,7 @@ import {
     extractDiscoveredToolNames,
     FINALIZATION_PROMPT,
     resolveAgentOptions,
+    type ResolvedAgentOptions,
     type ToolMessage,
 } from './agent-support.js';
 
@@ -54,10 +62,12 @@ import type { ToolRegistry } from '../tools/registry.js';
 import type { ContextManager } from './context-manager.js';
 import { ActiveToolSet } from '../tools/active-tool-set.js';
 import type { AgentEventHandler } from './agent-events.js';
-import { createPendingApproval, validateApprovalResponse, type ApprovalDecision, type ApprovalRequest, type PendingApproval } from './approval.js';
+import { approvalRequestSchema, createPendingApproval, validateApprovalResponse, type ApprovalDecision, type ApprovalRequest, type ApprovalResponse, type PendingApproval } from './approval.js';
 import { evaluateToolPolicy, type ToolPolicyContext } from './tool-policy.js';
 import { randomUUID } from 'node:crypto';
 import { guardApprovedTool } from './tool-guard.js';
+
+import { MemorySaver } from '@langchain/langgraph';
 
 const RuntimeContextSchema = z.object({
     llmTimeoutMs: z.number().int().positive(),
@@ -86,7 +96,9 @@ type ToolResultsUpdate =
     | { type: 'merge'; results: ToolResults }
     | { type: 'reset' };
 
-
+type GraphInvokeResult = Awaited<
+    ReturnType<GraphAgentRuntime['graph']['invoke']>
+>;
 
 const AgentState = new StateSchema({
 
@@ -212,10 +224,15 @@ function assertFunctionCalls(
     }
 }
 
-export class GraphAgentRuntime implements AgentRunner {
+export class GraphAgentRuntime implements ResumableAgentRunner {
     private readonly graph: ReturnType<
         GraphAgentRuntime['buildGraph']
     >;
+    private readonly checkpointer = new MemorySaver();
+
+    private readonly taskConfigs = new Map<string, TaskConfig>();
+
+    private readonly resumingTasks = new Set<string>();
     constructor(
         private readonly llm: LLMClient,
         private readonly registry: ToolRegistry,
@@ -275,7 +292,58 @@ export class GraphAgentRuntime implements AgentRunner {
             .addEdge('finalizeFailure', END)
             .addEdge('finalizeSuccess', END)
 
-            .compile();
+            .compile({
+                checkpointer: this.checkpointer,
+            });
+    }
+
+    private createTaskConfig(
+        options: ResolvedAgentOptions,
+    ): TaskConfig {
+        // 由你实现
+        const {
+            llmTimeoutMs = 60000,
+            llmMaxRetries = 2,
+            toolTimeoutMs = 10000,
+        } = options;
+
+        const taskId = randomUUID();
+        const taskConfig = {
+            taskId,
+            llmTimeoutMs,
+            llmMaxRetries,
+            toolTimeoutMs,
+            artifactRoot: this.artifactRoot
+        };
+        this.taskConfigs.set(taskId, taskConfig)
+        return taskConfig;
+    }
+
+    private buildRuntimeContext(
+        taskConfig: TaskConfig,
+        options: ResumeOptions,
+    ) {
+        const {
+            taskId,
+            llmTimeoutMs,
+            llmMaxRetries,
+            toolTimeoutMs,
+            artifactRoot,
+        } = taskConfig;
+
+        return {
+            llmTimeoutMs,
+            llmMaxRetries,
+            toolTimeoutMs,
+            onEvent: options.onEvent,
+            policyContext: {
+                deniedTools: new Set<string>(),
+                approvableTools: new Set(['create_file']),
+                approvalRequiredTools: new Set(['create_file']),
+            },
+            artifactRoot,
+            taskId,
+        } satisfies RuntimeContext;
     }
 
 
@@ -414,17 +482,86 @@ export class GraphAgentRuntime implements AgentRunner {
         messages: Message[],
         options: AgentOptions = {},
     ): Promise<AgentResult> {
+        const outcome = await this.start(messages, options);
+
+        if (outcome.status === 'interrupted') {
+            await this.cleanupTask(outcome.taskId); // 补上这行
+
+            throw new Error('Approval required. Use start() and resume().');
+        }
+
+        return outcome.result;
+
+    }
+
+    private toRunOutcome(result: GraphInvokeResult, taskId: string): AgentRunOutcome {
+        if (isInterrupted(result)) {
+            const interrupts = result[INTERRUPT];
+
+            if (interrupts.length !== 1) {
+                throw new Error('Expected exactly one interrupt');
+            }
+
+            const approvalRequest = approvalRequestSchema.parse(
+                interrupts[0]?.value
+            );
+
+            if (approvalRequest.taskId !== taskId) {
+                throw new Error('Approval task ID mismatch');
+            }
+
+            return {
+                status: 'interrupted',
+                taskId: taskId,
+                approvalRequest,
+            };
+        }
+
+
+
+        // 校验最终 result.content
+        // 如果不存在或为空字符串，
+        // 抛出 'No content in assistant message'
+        if (!result.content) {
+            throw new Error('No content in assistant message');
+        }
+
+        return {
+            taskId: taskId,
+            status: 'completed',
+            result: {
+                content: result.content,
+                messages: result.messages,
+                iterations: result.iterations,
+                toolCalls: result.toolCalls
+            }
+        }
+    }
+
+    private async finalizeRun(
+        result: GraphInvokeResult,
+        taskId: string,
+    ): Promise<AgentRunOutcome> {
+        const outcome = this.toRunOutcome(result, taskId);
+
+        if (outcome.status === 'completed') {
+            await this.cleanupTask(taskId);
+        }
+
+        return outcome;
+    }
+
+    async start(
+        messages: Message[],
+        options: AgentOptions = {},
+    ): Promise<AgentRunOutcome> {
+        // 复用原有 run 的主体
+        const resolvedOptions = resolveAgentOptions(options);
         const {
-            maxIterations = 10,
-            llmTimeoutMs = 60000,
-            llmMaxRetries = 2,
-            toolTimeoutMs = 10000,
+            maxIterations,
             signal,
-            reserveFinalIteration = false
-        } = resolveAgentOptions(options);
-
-
-
+            reserveFinalIteration = false,
+        } = resolvedOptions;
         // 检查 signal 是否取消
         signal?.throwIfAborted();
 
@@ -439,7 +576,6 @@ export class GraphAgentRuntime implements AgentRunner {
         const activeToolNames = toolSet.list();
 
         // 计算 recursionLimit
-        // maxIterations * 2 + 5
         // 确保计算结果仍为安全整数
         const recursionLimit = maxIterations * 6 + 5;
         if (!Number.isSafeInteger(recursionLimit)) {
@@ -448,66 +584,126 @@ export class GraphAgentRuntime implements AgentRunner {
             );
         }
 
-        // 调用 this.graph.invoke()
-        //
-        // 初始 State：
-        // messages
-        // maxIterations
-        //
-        // Config：
-        // context
-        // signal
-        // recursionLimit
         let result;
+        const taskConfig = this.createTaskConfig(resolvedOptions);
+
         try {
+
             result = await this.graph.invoke({
                 messages,
                 maxIterations,
                 activeToolNames,
                 reserveFinalIteration
             }, {
-                context: {
-                    llmTimeoutMs,
-                    llmMaxRetries,
-                    toolTimeoutMs,
-                    onEvent: options.onEvent,
-                    policyContext: {
-                        deniedTools: new Set(),
-                        approvableTools: new Set(['create_file']),
-                        approvalRequiredTools: new Set(['create_file'])
-                    },
-                    taskId: randomUUID(),
-                    artifactRoot: this.artifactRoot
+                configurable: {
+                    thread_id: taskConfig.taskId,
                 },
+                context: this.buildRuntimeContext(
+                    taskConfig,
+                    options,
+                ),
                 signal,
                 recursionLimit,
             })
+            signal?.throwIfAborted();
+            return await this.finalizeRun(result, taskConfig.taskId);
         } catch (error) {
+            await this.cleanupTask(taskConfig.taskId)
             signal?.throwIfAborted();
             throw error;
         }
 
+
+
+    }
+
+    async resume(
+        taskId: string,
+        response: ApprovalResponse,
+        options: ResumeOptions = {},
+    ): Promise<AgentRunOutcome> {
+        // 1. 检查取消信号
+        const { signal } = options;
         signal?.throwIfAborted();
-
-
-        // 校验最终 result.content
-        // 如果不存在或为空字符串，
-        // 抛出 'No content in assistant message'
-        if (!result.content) {
-            throw new Error('No content in assistant message');
+        // 2. 从 taskConfigs 获取原始任务配置
+        const taskConfig = this.taskConfigs.get(taskId);
+        if (!taskConfig) {
+            throw new Error(`Task "${taskId}" not found.`);
+        }
+        // 3. 检查并获取执行锁
+        if (this.resumingTasks.has(taskId)) {
+            throw new Error(`Task "${taskId}" is already resuming.`);
         }
 
-        // 返回 AgentResult
-        //
-        // content
-        // messages
-        // iterations
-        // toolCalls
-        return {
-            content: result.content,
-            messages: result.messages,
-            iterations: result.iterations,
-            toolCalls: result.toolCalls
+        this.resumingTasks.add(taskId);
+        try {
+            // 4. 通过 graph.getState 获取 checkpoint
+            const snapshot = await this.graph.getState({
+                configurable: {
+                    thread_id: taskId,
+                },
+            });
+            signal?.throwIfAborted();
+            // 5. 确认当前任务确实处于审批暂停状态
+            const isPendingApproval = snapshot.tasks.some(
+                task =>
+                    task.name === 'humanApproval' &&
+                    task.interrupts.length > 0
+            );
+
+            if (!isPendingApproval) {
+                throw new Error(`Task "${taskId}" is not awaiting approval.`);
+            }
+            // 6. 获取并校验 approvalRequest
+            const request = approvalRequestSchema.parse(snapshot.values.approvalRequest);
+            // 7. 调用 validateApprovalResponse
+            validateApprovalResponse(request, response);
+            // 8. 再次检查取消信号
+            signal?.throwIfAborted();
+
+            // 9. 构建 RuntimeContext，恢复执行
+            const context = this.buildRuntimeContext(taskConfig, options);
+            const config = {
+                configurable: {
+                    thread_id: taskConfig.taskId
+                },
+                context,
+                signal,
+                recursionLimit: snapshot.values.maxIterations * 6 + 5
+            }
+            try {
+                const result = await this.graph.invoke(
+                    new Command({ resume: response }),
+                    config,
+                );
+                signal?.throwIfAborted();
+
+                // 10. 处理执行结果（可能再次暂停）
+                return await this.finalizeRun(result, taskId);
+            } catch (error) {
+                await this.cleanupTask(taskId);
+                signal?.throwIfAborted();
+                throw error;
+
+            }
+        } finally {
+            // 11. 释放执行锁
+            this.resumingTasks.delete(taskId);
+        }
+    }
+
+    private async cleanupTask(taskId: string): Promise<void> {
+        // 删除 taskConfigs 中的配置
+        // 删除 checkpoint
+        // 清理失败时记录警告
+        try {
+            this.taskConfigs.delete(taskId);
+            await this.checkpointer.deleteThread(taskId);
+        } catch (error) {
+            console.warn(
+                `Failed to clean up task "${taskId}":`,
+                error,
+            );
         }
     }
 
