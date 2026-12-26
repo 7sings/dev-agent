@@ -3,8 +3,9 @@ import { stat } from 'node:fs/promises';
 
 import { defineTool } from './define-tool';
 import { resolveSafePath } from '../utils/safe-path';
-import { spawn } from 'node:child_process';
-import { isPositiveInteger } from '../utils/reliability';
+import {
+    isReadableTextFile, isWorkspaceAccessAllowed, READ_EXTENSIONS, workspaceExclusionGlobs,
+} from '../core/workspace-policy.js';
 import { relative } from 'node:path';
 import { runRipgrep } from '../utils/ripgrep';
 
@@ -22,23 +23,6 @@ interface SearchCodeResult {
     matches: SearchMatch[];
     truncated: boolean;
 }
-
-const ALLOWED_EXTENSIONS = [
-    'ts',
-    'tsx',
-    'js',
-    'jsx',
-    'json',
-    'md',
-];
-
-const SENSITIVE_NAMES = [
-    'credentials.json',
-    'secrets.json',
-    'service-account.json',
-    '.env',
-    '.env.*'
-];
 
 export const searchCodeParameters = z.strictObject({
 
@@ -104,16 +88,10 @@ export function buildRipgrepArgs(
     ignoreCase && fixedArgs.push('--ignore-case');
 
 
-    // 根据 ALLOWED_EXTENSIONS 添加 glob 白名单
-    fixedArgs.push(
-        '--iglob',
-        `*.{${ALLOWED_EXTENSIONS.join(',')}}`
-    );
-
-    // 添加敏感文件排除规则
-    // 包括 .env 和 .env.*
-    for (const fileName of SENSITIVE_NAMES) {
-        fixedArgs.push('--iglob', `!${fileName}`)
+    // 排除项放在类型白名单之后，避免被后面的包含规则覆盖。
+    fixedArgs.push('--iglob', `*.{${READ_EXTENSIONS.join(',')}}`);
+    for (const glob of workspaceExclusionGlobs()) {
+        fixedArgs.push('--iglob', '!' + glob);
     }
 
     // 添加 -- 分隔符、query、safePath
@@ -161,6 +139,9 @@ export function parseRipgrepOutput(
         // data.line_number 为正安全整数
         const { data } = ripgrepMatchSchema.parse(event);
 
+        const filePath = relative(process.cwd(), data.path.text);
+        if (!isWorkspaceAccessAllowed(filePath, 'read') || !isReadableTextFile(filePath)) continue;
+
         // 检查全局结果数量限制
         // 发现额外的有效 match 时
         // 将 truncated 设置为 true 并结束遍历
@@ -175,7 +156,7 @@ export function parseRipgrepOutput(
         const searchMatch: SearchMatch = {
             line: data.line_number,
             text: data.lines.text.replace(/\r?\n$/, ''),
-            path: relative(process.cwd(), data.path.text)
+            path: filePath,
 
         };
         matches.push(searchMatch);

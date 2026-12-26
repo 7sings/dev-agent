@@ -1,5 +1,6 @@
 import { stat, readFile } from 'node:fs/promises';
-import { relative, extname, basename } from 'node:path';
+import { relative, extname } from 'node:path';
+import { isReadableTextFile } from '../core/workspace-policy.js';
 
 import { z } from "zod";
 
@@ -9,22 +10,6 @@ import { defineTool } from "./define-tool";
 import { sliceLineRange } from '../utils/line-range.js';
 
 const MAX_FILE_SIZE = 64 * 1024;
-const ALLOWED_EXTENSIONS = new Set([
-    '.ts',
-    '.tsx',
-    '.js',
-    '.jsx',
-    '.json',
-    '.md',
-]);
-
-
-const SENSITIVE_NAMES = new Set([
-    'credentials.json',
-    'secrets.json',
-    'service-account.json',
-]);
-
 export const readFileTool = defineTool({
     name: 'read_file',
     description: 'Read a line range from a UTF-8 file within the project src directory. ' +
@@ -45,21 +30,9 @@ export const readFileTool = defineTool({
         const { path, startLine, limit } = args;
         const safePath = await resolveSafePath(path);
         signal?.throwIfAborted();
-        const fileName = basename(safePath).toLowerCase();
-
-        if (
-            fileName === '.env' ||
-            fileName.startsWith('.env.') ||
-            SENSITIVE_NAMES.has(fileName)
-        ) {
-            throw new Error('Access to sensitive files is not allowed');
+        if (!isReadableTextFile(safePath)) {
+            throw new Error(`Unsupported file type: ${extname(safePath).toLowerCase()}`);
         }
-        const extension = extname(safePath).toLowerCase();
-
-        if (!ALLOWED_EXTENSIONS.has(extension)) {
-            throw new Error(`Unsupported file type: ${extension}`);
-        }
-
 
         const stats = await stat(safePath);
         signal?.throwIfAborted();

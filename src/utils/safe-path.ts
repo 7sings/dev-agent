@@ -1,3 +1,4 @@
+import { assertWorkspaceAccess } from '../core/workspace-policy.js';
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
 
@@ -39,6 +40,8 @@ export async function resolveSafePath(
         throw new Error('Target path is outside the allowed root');
     }
 
+    assertWorkspaceAccess(path.relative(projectRoot, target), 'read');
+
     // 获取 allowedRoot 和 target 的真实路径
     const resolvedAllowedRoot = await realpath(allowedRoot);
     const resolvedTarget = await realpath(target);
@@ -48,6 +51,6 @@ export async function resolveSafePath(
         throw new Error('Target path is outside the allowed root');
     }
 
-    // 返回目标真实路径
+    assertWorkspaceAccess(path.relative(resolvedAllowedRoot, resolvedTarget), 'read');
     return resolvedTarget;
 }

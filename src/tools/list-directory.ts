@@ -1,3 +1,4 @@
+import { isWorkspaceAccessAllowed } from '../core/workspace-policy.js';
 import { z } from 'zod';
 
 import { resolveSafePath } from "../utils/safe-path";
@@ -26,7 +27,7 @@ export const listDirectoryTool = defineTool({
             signal?.throwIfAborted();
 
             // 返回结构化数据
-            return entries.map(entry => ({
+            return entries.filter(entry => isWorkspaceAccessAllowed(entry.name, 'read')).map(entry => ({
                 name: entry.name,
                 type: entry.isDirectory()
                     ? 'directory'

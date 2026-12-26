@@ -41,8 +41,11 @@ describe('searchCodeParameters and buildRipgrepArgs', () => {
         expect(result).toEqual([
             '--json', '--fixed-strings', '--no-config', '--no-follow', '--max-filesize=64K',
             '--ignore-case', '--iglob', '*.{ts,tsx,js,jsx,json,md}',
+            '--iglob', '!.git', '--iglob', '!node_modules',
+            '--iglob', '!.npmrc', '--iglob', '!.netrc', '--iglob', '!.git-credentials',
             '--iglob', '!credentials.json', '--iglob', '!secrets.json',
             '--iglob', '!service-account.json', '--iglob', '!.env', '--iglob', '!.env.*',
+            '--iglob', '!*.pem', '--iglob', '!*.key',
             '--', '--follow', path,
         ]);
         expect(args).toEqual(before);

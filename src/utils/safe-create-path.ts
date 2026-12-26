@@ -1,3 +1,4 @@
+import { assertWorkspaceAccess } from '../core/workspace-policy.js';
 import path from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
 
@@ -48,6 +49,8 @@ export async function resolveSafeCreatePath(
     ) {
         throw new Error(`Invalid fileName: "${fileName}"`);
     }
+
+    assertWorkspaceAccess(fileName, 'create');
 
     // 5. 拼接目标路径，并做纵深防御边界校验（不触碰/不创建目标文件）
     const targetPath = path.join(realRoot, fileName);

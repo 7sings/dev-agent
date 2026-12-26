@@ -10,6 +10,7 @@ import {
 describe('shouldIgnoreDirectory', () => {
     it.each([
         'node_modules',
+        'Node_modules',
         '.git',
         'dist',
         'build',
@@ -40,7 +41,6 @@ describe('shouldIgnoreDirectory', () => {
         'node_modules ',
         ' .github',
         'DIST',
-        'Node_modules',
     ])('保留正常目录及非精确匹配目录：%s', name => {
         expect(shouldIgnoreDirectory(name)).toBe(false);
     });
