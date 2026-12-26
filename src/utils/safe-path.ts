@@ -1,56 +1,47 @@
-import { assertWorkspaceAccess } from '../core/workspace-policy.js';
-import path from 'node:path';
 import { realpath } from 'node:fs/promises';
+import path from 'node:path';
+import type { Workspace } from '../core/workspace.js';
+import { assertWorkspaceAccess } from '../core/workspace-policy.js';
 
-function isPathInside(
-    root: string,
-    target: string
-): boolean {
+function isPathInside(root: string, target: string): boolean {
     const relative = path.relative(root, target);
+    return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
 
-
-    // 判断 relative 是否指向 root 外部
-    return !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative) && relative !== '..';
+function assertReadable(root: string, target: string): void {
+    if (!isPathInside(root, target)) {
+        throw new Error('Target path is outside the allowed root');
+    }
+    assertWorkspaceAccess(path.relative(root, target), 'read');
 }
 
 export async function resolveSafePath(
-    inputPath: string
+    workspace: Workspace,
+    inputPath: string,
 ): Promise<string> {
-    const projectRoot = process.cwd();
-
-    const allowedRoot = path.resolve(
-        projectRoot,
-        'src'
-    );
-
-    if (inputPath.trim().length === 0) {
+    const { root } = workspace;
+    if (!path.isAbsolute(root)) {
+        throw new Error('Workspace root must be absolute');
+    }
+    if (!inputPath.trim()) {
         throw new Error('Path cannot be empty');
     }
-
-    // 拒绝绝对路径
+    if (inputPath.includes('\0')) {
+        throw new Error('Path cannot contain NUL');
+    }
     if (path.isAbsolute(inputPath)) {
         throw new Error('Absolute paths are not allowed');
     }
 
-    // 将 inputPath 转换为绝对路径
-    const target = path.resolve(projectRoot, inputPath);
+    const target = path.resolve(root, inputPath);
+    assertReadable(root, target);
 
-    // 使用 isPathInside 进行第一次校验
-    if (!isPathInside(allowedRoot, target)) {
-        throw new Error('Target path is outside the allowed root');
+    // 根目录被重定向时拒绝访问，不能把新的链接目标当成授权目录。
+    if (await realpath(root) !== root) {
+        throw new Error('Workspace root has changed');
     }
 
-    assertWorkspaceAccess(path.relative(projectRoot, target), 'read');
-
-    // 获取 allowedRoot 和 target 的真实路径
-    const resolvedAllowedRoot = await realpath(allowedRoot);
     const resolvedTarget = await realpath(target);
-
-    // 使用 isPathInside 进行第二次校验
-    if (!isPathInside(resolvedAllowedRoot, resolvedTarget)) {
-        throw new Error('Target path is outside the allowed root');
-    }
-
-    assertWorkspaceAccess(path.relative(resolvedAllowedRoot, resolvedTarget), 'read');
+    assertReadable(root, resolvedTarget);
     return resolvedTarget;
 }

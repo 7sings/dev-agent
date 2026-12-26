@@ -4,7 +4,7 @@ import { isReadableTextFile } from '../core/workspace-policy.js';
 
 import { z } from "zod";
 
-import { resolveSafePath } from "../utils/safe-path";
+import { resolveSourcePath } from "./source-path.js";
 
 import { defineTool } from "./define-tool";
 import { sliceLineRange } from '../utils/line-range.js';
@@ -28,7 +28,7 @@ export const readFileTool = defineTool({
     async execute(args, signal) {
 
         const { path, startLine, limit } = args;
-        const safePath = await resolveSafePath(path);
+        const safePath = await resolveSourcePath(path);
         signal?.throwIfAborted();
         if (!isReadableTextFile(safePath)) {
             throw new Error(`Unsupported file type: ${extname(safePath).toLowerCase()}`);

@@ -1,7 +1,7 @@
 import { isWorkspaceAccessAllowed } from '../core/workspace-policy.js';
 import { z } from 'zod';
 
-import { resolveSafePath } from "../utils/safe-path";
+import { resolveSourcePath } from "./source-path.js";
 import { defineTool } from "./define-tool";
 import { readdir } from 'node:fs/promises';
 
@@ -18,7 +18,7 @@ export const listDirectoryTool = defineTool({
         signal?.throwIfAborted();
         try {
             // 读取目录
-            const safePath = await resolveSafePath(path);
+            const safePath = await resolveSourcePath(path);
             signal?.throwIfAborted();
 
             const entries = await readdir(safePath, {

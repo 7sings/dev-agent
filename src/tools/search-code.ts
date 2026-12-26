@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { stat } from 'node:fs/promises';
 
 import { defineTool } from './define-tool';
-import { resolveSafePath } from '../utils/safe-path';
+import { resolveSourcePath } from './source-path.js';
 import {
     isReadableTextFile, isWorkspaceAccessAllowed, READ_EXTENSIONS, workspaceExclusionGlobs,
 } from '../core/workspace-policy.js';
@@ -193,8 +193,8 @@ export const searchCodeTool = defineTool({
 
         // 检查取消
         signal?.throwIfAborted();
-        // 使用 resolveSafePath 校验搜索路径
-        const safePath = await resolveSafePath(path);
+        // 使用 resolveSourcePath 校验搜索路径
+        const safePath = await resolveSourcePath(path);
 
         // 检查取消
         signal?.throwIfAborted();

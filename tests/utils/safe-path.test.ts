@@ -9,10 +9,10 @@ import {
 import path from 'node:path';
 import { symlink, writeFile } from 'node:fs/promises';
 
-import { resolveSafePath } from '../../src/utils/safe-path.js';
+import { resolveSourcePath } from '../../src/tools/source-path.js';
 import { createWorkspace } from '../helpers/workspace.js';
 
-describe('resolveSafePath', () => {
+describe('resolveSourcePath', () => {
     let workspace: Awaited<ReturnType<typeof createWorkspace>>;
 
     beforeEach(async () => {
@@ -25,7 +25,7 @@ describe('resolveSafePath', () => {
 
     it('should allow the src root directory', async () => {
         await expect(
-            resolveSafePath('src')
+            resolveSourcePath('src')
         ).resolves.toBe(
             path.join(workspace.root, 'src')
         );
@@ -33,7 +33,7 @@ describe('resolveSafePath', () => {
 
     it('should allow a nested directory', async () => {
         await expect(
-            resolveSafePath('src/core')
+            resolveSourcePath('src/core')
         ).resolves.toBe(
             path.join(workspace.root, 'src/core')
         );
@@ -41,7 +41,7 @@ describe('resolveSafePath', () => {
 
     it('should allow a file inside src', async () => {
         await expect(
-            resolveSafePath('src/core/agent.ts')
+            resolveSourcePath('src/core/agent.ts')
         ).resolves.toBe(
             path.join(workspace.root, 'src/core/agent.ts')
         );
@@ -57,7 +57,7 @@ describe('resolveSafePath', () => {
         'src/core/../../.env',
     ])('should reject paths outside src: %s', async (input) => {
         await expect(
-            resolveSafePath(input)
+            resolveSourcePath(input)
         ).rejects.toThrow(
             'Target path is outside the allowed root'
         );
@@ -70,7 +70,7 @@ describe('resolveSafePath', () => {
         );
 
         await expect(
-            resolveSafePath(absolutePath)
+            resolveSourcePath(absolutePath)
         ).rejects.toThrow(
             'Absolute paths are not allowed'
         );
@@ -85,7 +85,7 @@ describe('resolveSafePath', () => {
         await writeFile(target, 'export {};');
 
         await expect(
-            resolveSafePath('src/..config.ts')
+            resolveSourcePath('src/..config.ts')
         ).resolves.toBe(target);
     });
 
@@ -98,13 +98,13 @@ describe('resolveSafePath', () => {
         await writeFile(target, 'export {};');
 
         await expect(
-            resolveSafePath('src/example.ts ')
+            resolveSourcePath('src/example.ts ')
         ).resolves.toBe(target);
     });
 
     it('should reject a nonexistent path', async () => {
         await expect(
-            resolveSafePath('src/missing.ts')
+            resolveSourcePath('src/missing.ts')
         ).rejects.toMatchObject({
             code: 'ENOENT',
         });
@@ -117,7 +117,7 @@ describe('resolveSafePath', () => {
         );
 
         await expect(
-            resolveSafePath('src/external-link.ts')
+            resolveSourcePath('src/external-link.ts')
         ).rejects.toThrow(
             'Target path is outside the allowed root'
         );
@@ -135,7 +135,7 @@ describe('resolveSafePath', () => {
         );
 
         await expect(
-            resolveSafePath('src/internal-link.ts')
+            resolveSourcePath('src/internal-link.ts')
         ).resolves.toBe(target);
     });
 
@@ -144,7 +144,7 @@ describe('resolveSafePath', () => {
         '   ',
     ])('should reject empty paths: %j', async (input) => {
         await expect(
-            resolveSafePath(input)
+            resolveSourcePath(input)
         ).rejects.toThrow('Path cannot be empty');
     });
 });
