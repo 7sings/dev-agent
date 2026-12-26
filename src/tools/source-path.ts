@@ -1,8 +1,10 @@
+import type { Workspace } from '../core/workspace.js';
 import path from 'node:path';
 import { resolveSafePath } from '../utils/safe-path.js';
 
-// 兼容现有工具的项目相对路径。显式注入 Workspace 前，只开放 src。
-export async function resolveSourcePath(inputPath: string): Promise<string> {
+// 未指定工作区时，保留旧工具的 src 访问边界。
+export async function resolveSourcePath(inputPath: string, workspace?: Workspace): Promise<string> {
+    if (workspace) return resolveSafePath(workspace, inputPath);
     const root = path.resolve(process.cwd(), 'src');
     if (!inputPath.trim() || path.isAbsolute(inputPath)) {
         return resolveSafePath({ root }, inputPath);

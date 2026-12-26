@@ -82,7 +82,7 @@ export function formatApproval(
     ].join('\n');
 }
 
-function escapeTerminalField(text: string): string {
+export function escapeTerminalField(text: string): string {
     return escapeTerminalText(text)
         .replaceAll('\n', '\\n')
         .replaceAll('\t', '\\t');

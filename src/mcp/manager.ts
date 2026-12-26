@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Client } from '@modelcontextprotocol/client';
@@ -25,6 +26,8 @@ const configSchema = z.strictObject({
 });
 
 export class McpManager {
+    constructor(private readonly agentRoot?: string) {}
+
     private readonly clients = new Map<string, Client>();
     private state: McpManagerState = 'idle';
     private registry?: ToolRegistry;
@@ -52,7 +55,9 @@ export class McpManager {
             for (const [name, config] of Object.entries(
                 mcpServers
             )) {
-                const client = await connectMcp(config);
+                const client = await connectMcp(this.agentRoot
+                    ? { ...config, cwd: resolve(this.agentRoot, config.cwd ?? '.') }
+                    : config);
 
                 this.clients.set(name, client);
                 await registerMcpTools(

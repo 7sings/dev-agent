@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Workspace } from '../core/workspace.js';
 import { assertWorkspaceAccess } from '../core/workspace-policy.js';
 
-function isPathInside(root: string, target: string): boolean {
+export function isPathInside(root: string, target: string): boolean {
     const relative = path.relative(root, target);
     return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }

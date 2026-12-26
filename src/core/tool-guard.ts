@@ -1,3 +1,4 @@
+import { hasCreateFileRoot } from '../tools/create-file.js';
 import type { Tool } from "../tools/types";
 import { type PendingApproval, type ApprovalDecision, calculateFingerprint, createPendingApproval } from "./approval";
 import { evaluateToolPolicy, type ToolPolicyContext } from "./tool-policy";
@@ -37,6 +38,9 @@ export async function guardApprovedTool(
             kind: 'deny',
             reason: `The tool name and approval tool name mismatch!`
         }
+    }
+    if (!hasCreateFileRoot(tool, artifactRoot)) {
+        return { kind: 'deny', reason: 'The registered write root does not match the approval context.' };
     }
     const policyResult = evaluateToolPolicy(tool, policyContext);
     if (policyResult.kind === 'deny') {

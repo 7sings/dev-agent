@@ -32,6 +32,7 @@ export function collectSkillRoots(
 
 
 export class PluginManager {
+    constructor(private readonly agentRoot?: string) {}
 
     private readonly managers = new Map<
         string,
@@ -62,7 +63,7 @@ export class PluginManager {
                 if (plugin.mcpConfigPath) {
                     // 如果存在 mcpConfigPath
                     // 创建独立 McpManager
-                    const manager = new McpManager();
+                    const manager = new McpManager(this.agentRoot);
                     // await manager.initialize(...)
                     // 复用传入的 ToolRegistry
                     await manager.initialize(plugin.mcpConfigPath, registry);

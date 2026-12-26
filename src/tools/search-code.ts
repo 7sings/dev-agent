@@ -1,3 +1,4 @@
+import type { Workspace } from '../core/workspace.js';
 import { z } from 'zod';
 import { stat } from 'node:fs/promises';
 
@@ -6,7 +7,8 @@ import { resolveSourcePath } from './source-path.js';
 import {
     isReadableTextFile, isWorkspaceAccessAllowed, READ_EXTENSIONS, workspaceExclusionGlobs,
 } from '../core/workspace-policy.js';
-import { relative } from 'node:path';
+import { relative, resolve } from 'node:path';
+import { isPathInside } from '../utils/safe-path.js';
 import { runRipgrep } from '../utils/ripgrep';
 
 type SearchCodeArgs = z.output<
@@ -24,6 +26,10 @@ interface SearchCodeResult {
     truncated: boolean;
 }
 
+const searchPath = z.string()
+    .regex(/\S/)
+    .refine(value => !value.includes('\0'));
+
 export const searchCodeParameters = z.strictObject({
 
     // query：非空白字符串，最大长度 200
@@ -37,11 +43,7 @@ export const searchCodeParameters = z.strictObject({
         ),
 
 
-    // path：非空白字符串，默认 src
-    path: z.string()
-        .regex(/\S/)
-        .refine(value => !value.includes('\0'))
-        .default('src'),
+    path: searchPath.default('src'),
 
     // ignoreCase：boolean，默认 false
     ignoreCase: z.boolean().default(false),
@@ -105,7 +107,8 @@ export function buildRipgrepArgs(
 
 export function parseRipgrepOutput(
     stdout: string,
-    maxResults: number
+    maxResults: number,
+    root = process.cwd(),
 ): SearchCodeResult {
 
     // 校验 maxResults 为 1~100 的安全整数
@@ -139,7 +142,9 @@ export function parseRipgrepOutput(
         // data.line_number 为正安全整数
         const { data } = ripgrepMatchSchema.parse(event);
 
-        const filePath = relative(process.cwd(), data.path.text);
+        const target = resolve(root, data.path.text);
+        if (!isPathInside(root, target)) continue;
+        const filePath = relative(root, target);
         if (!isWorkspaceAccessAllowed(filePath, 'read') || !isReadableTextFile(filePath)) continue;
 
         // 检查全局结果数量限制
@@ -168,62 +173,31 @@ export function parseRipgrepOutput(
     };
 }
 
-export const searchCodeTool = defineTool({
-    name: 'search_code',
+export function createSearchCodeTool(workspace?: Workspace) {
+    return defineTool({
+        name: 'search_code',
+        description: (workspace
+            ? 'Search for literal text in the workspace. Defaults to the workspace root. '
+            : 'Search for literal text in source files under src. ') +
+            'Returns matching file paths, line numbers, and code snippets. Results may be truncated.',
+        parameters: workspace
+            ? searchCodeParameters.extend({ path: searchPath.default('.') })
+            : searchCodeParameters,
+        permission: 'allow',
 
+        async execute(args, signal): Promise<SearchCodeResult> {
+            signal?.throwIfAborted();
+            const safePath = await resolveSourcePath(args.path, workspace);
+            signal?.throwIfAborted();
+            if (!(await stat(safePath)).isDirectory()) {
+                throw new Error('The path is not a valid directory!');
+            }
+            signal?.throwIfAborted();
+            const result = await runRipgrep(buildRipgrepArgs(args, safePath), { signal });
+            signal?.throwIfAborted();
+            return parseRipgrepOutput(result.stdout, args.maxResults, workspace?.root);
+        },
+    });
+}
 
-    // 编写工具描述，让 LLM 知道：
-    // 这是一个字面量代码搜索工具
-    // 仅允许搜索 src 目录及其子目录
-    // 返回匹配文件、行号和代码内容
-    // 结果可能被截断
-    description: 'Search for literal text in source files under src. ' +
-        'Returns matching file paths, line numbers, and code snippets. ' +
-        'Use this tool to locate relevant code before reading entire files. ' +
-        'Results may be truncated.',
-
-    parameters: searchCodeParameters,
-    permission: 'allow',
-
-
-    async execute(args, signal): Promise<SearchCodeResult> {
-
-        // 解构参数
-        const { path, maxResults } = args;
-
-        // 检查取消
-        signal?.throwIfAborted();
-        // 使用 resolveSourcePath 校验搜索路径
-        const safePath = await resolveSourcePath(path);
-
-        // 检查取消
-        signal?.throwIfAborted();
-        // 使用 stat 判断是否为目录
-        const stats = await stat(safePath);
-
-        // 检查取消
-        signal?.throwIfAborted();
-        // 如果不是目录，抛出 Error
-        if (!stats.isDirectory()) {
-            throw new Error('The path is not a valid directory!');
-        }
-        // 使用 buildRipgrepArgs 构造参数
-        const ripgrepArgs = buildRipgrepArgs(args, safePath);
-
-        // 调用 runRipgrep
-        // 传递 signal
-        // 使用默认输出预算
-        const result = await runRipgrep(ripgrepArgs, {
-            signal
-        })
-
-
-        // 检查取消
-        signal?.throwIfAborted();
-
-        // 使用 parseRipgrepOutput 解析结果
-        const codeResult = parseRipgrepOutput(result.stdout, maxResults);
-        // 返回 SearchCodeResult
-        return codeResult;
-    },
-});
+export const searchCodeTool = createSearchCodeTool();

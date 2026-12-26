@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day26-A 已接通 CLI 逐项审批。Session 支持多轮暂停和恢复，任务完成后提交一次历史。下一步是独立只读 Reviewer。**
+**当前进度：Day26-B 已支持指定工作区和已有子目录内的审批创建。默认使用进程当前目录，内置文件工具默认只读。**
 
 ## 功能
 
@@ -437,7 +437,7 @@ MCP 是外部能力接入协议，Function Calling 是模型工具调用机制�
 
 ### Plugin 与动态工具发现
 
-根目录可选 `plugins.json` 声明 `enabledPlugins`（缺失或空列表默认禁用）。`plugins/<name>/plugin.json` 声明版本、描述及相对 MCP 配置/Skill 路径；严格校验名称、文件大小、真实路径与目标类型。PluginManager 启动时按配置顺序初始化各 MCP Manager，再统一发现 Skill；失败尽力回滚已注册 MCP 工具，保留旧 Skill 快照。退出时关闭插件与宿主 MCP 连接。仅限可信本地插件，不提供沙箱、热卸载或运行时安装；MCP command/args 相对当前工作目录执行。
+根目录可选 `plugins.json` 声明 `enabledPlugins`（缺失或空列表默认禁用）。`plugins/<name>/plugin.json` 声明版本、描述及相对 MCP 配置/Skill 路径；严格校验名称、文件大小、真实路径与目标类型。PluginManager 启动时按配置顺序初始化各 MCP Manager，再统一发现 Skill；失败尽力回滚已注册 MCP 工具，保留旧 Skill 快照。退出时关闭插件与宿主 MCP 连接。仅限可信本地插件，不提供沙箱、热卸载或运行时安装；CLI 启动的 MCP 子进程默认使用 Agent 根目录，显式配置的相对 cwd 也以该目录为基准。
 
 Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`initialActiveTools` 未指定时兼容全部工具，显式空数组不暴露工具。CLI 默认提供六个初始工具（时间、目录、文件读取、代码搜索、load_skill、search_tools）。启用 `--allow-create-file` 后，模型首轮也能看到 `create_file`。关闭时内置创建工具不注册，`search_tools` 无法将其激活。`search_tools` 先 trim/lowercase 后按空白分词去重，名称完全匹配加10分，每个关键词命中名称加3分、否则命中描述加1分，过滤零分、全候选排序后截取 limit，返回名称和描述（默认 10，最多 20）；仅可信搜索工具的合法成功结果可累计激活已注册名称。下一轮才暴露新增 Schema；同一轮执行按该轮 Schema 名称快照校验，未激活调用拒绝。每轮按实际 Schema 重算上下文预算。激活不是授权白名单，全部已注册工具仍可被发现。新 run 重置激活集合，历史仍保留。
 
@@ -526,15 +526,22 @@ AGENT_RUNTIME=graph npm run dev
 # 可选流式 Agent（默认关闭）
 AGENT_STREAM=1 npm run dev
 
-# 注册文件创建工具，每次写入前由用户审批
-npm run dev -- --allow-create-file
+# 从 dev-agent 目录启动，指定另一个项目，只读
+npm run dev -- --workspace /path/to/project
+
+# 在指定项目中逐项审批创建文件
+npm run dev -- --workspace /path/to/project --allow-create-file
 ```
 
 AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日志显示当前 Runtime。
 
-#### 文件创建与审批
+#### 工作区与文件审批
 
-运行 `npm run dev -- --allow-create-file` 会创建隔离临时目录、打印路径并注册 `create_file`。这个参数不会自动批准写入。例如，输入“请创建 add.ts 和 subtract.ts，分别实现加法和减法”。模型请求创建文件时，终端显示工具名、绝对路径、UTF-8 字节数和内容预览。预览最多显示 20 行，每行最多 200 个 Unicode 码点。
+**行为变更**：未传 `--workspace` 时，CLI 使用进程当前目录。单独运行 `npm run dev -- --allow-create-file` 会把获批文件写入当前项目，旧版的临时输出目录已取消。先核对启动时的 `[Workspace]` 绝对路径。使用 npm 脚本时进程通常位于 dev-agent 包根目录，操作其他项目请显式传入路径。
+
+`--workspace` 接受已有目录的绝对或相对路径。内置工具共享该目录，未传 `--allow-create-file` 时不会注册创建工具。Agent 的环境文件、MCP、插件和内置 Skill 仍从宿主安装目录加载。第三方进程的权限独立管理。
+
+例如，输入“请创建 add.ts 和 subtract.ts，分别实现加法和减法”。模型请求创建文件时，终端显示工具名、绝对路径、UTF-8 字节数和内容预览。预览最多显示 20 行，每行最多 200 个 Unicode 码点。
 
 | 输入 | 效果 |
 | --- | --- |
@@ -670,10 +677,10 @@ npx tsc --noEmit
 | 工具 | 说明 |
 |---|---|
 | get_current_time | 获取指定时区的当前时间 |
-| list_directory | 查看 src 内的目录结构 |
-| read_file | 读取 src 内允许的 UTF-8 文本文件 |
-| create_file | 可选注册。底层支持在隔离目录新建 UTF-8 文本，CLI 逐项审批后创建，禁止覆盖 |
-| search_code | 在 src 及子目录搜索字面量文本，返回路径、行号、代码与截断标记 |
+| list_directory | 查看工作区目录结构，用 `.` 列出根目录 |
+| read_file | 读取工作区内允许的 UTF-8 文本文件 |
+| create_file | 可选注册。在工作区已有目录中新建 UTF-8 文本，CLI 逐项审批后创建，禁止覆盖 |
+| search_code | 默认从工作区根目录搜索字面量文本，返回路径、行号、代码与截断标记 |
 | load_skill | 加载已发现 Skill 的完整指令 |
 | mcp_project-info_get_project_info | 查询项目基本信息、依赖或 npm scripts |
 | mcp_filesystem_* | 配置驱动发现的第三方文件系统能力（当前白名单为查询） |
@@ -691,9 +698,9 @@ npx tsc --noEmit
 
 以下边界仅适用于内置工具，第三方 MCP 的权限需单独管理。
 
-**创建文件**。`create_file` 只接受 `fileName` 和 `content`，返回 `fileName` 和 `bytesWritten`。文件名最长 255 个字符，首字符为 ASCII 字母或数字，其余字符还允许 `.`、`_` 和 `-`。无需特定扩展名，禁止子目录和隐藏文件。正文按 UTF-8 计，最多 64 KiB。工具先写临时文件，再通过硬链接发布，要求文件系统支持硬链接。发布成功后，即使后续对话取消，文件也会保留。
+**创建文件**。`create_file` 只接受 `fileName` 和 `content`，返回 `fileName` 和 `bytesWritten`。使用 `/` 分隔路径，如 `src/utils/add.ts`。每段最多 255 个字符，首字符为 ASCII 字母或数字，其余字符还允许 `.`、`_` 和 `-`。父目录必须已存在，拒绝隐藏路径、目录跳转、链接重定向和受限配置文件。正文按 UTF-8 计，最多 64 KiB。工具先写临时文件，再通过硬链接发布，要求文件系统支持硬链接。发布成功后，即使后续对话取消，文件也会保留。
 
-**读取源码**。`read_file` 仍限定在 `src/`，无法回读上述临时目录。路径相对于项目根目录，例如 `src/core/agent.ts`；CLI 应从项目根目录启动。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。`read_file` 支持 `startLine`（1-based，默认1）、`limit`（默认200、最大500），返回原始文本的连续行切片、实际 startLine/endLine、totalLines、hasMore；复用 LineMap 保留原换行。仍完整读取受限文件后切片，非流式 I/O。
+**读取源码**。CLI 内置工具使用工作区相对路径，如 `README.md` 和 `tests/example.ts`。读取和搜索支持 ts、tsx、js、jsx、json、md。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。`read_file` 支持 `startLine`（1-based，默认1）、`limit`（默认200、最大500），返回原始文本的连续行切片、实际 startLine/endLine、totalLines、hasMore；复用 LineMap 保留原换行。仍完整读取受限文件后切片，非流式 I/O。
 
 这是可信本地工作区的基础控制，不是生产级沙箱；仍存在竞态及敏感信息识别不完整等风险。文件内容会进入模型上下文，不应将真实密钥交给工具。
 
@@ -748,6 +755,8 @@ npm run test:coverage
 ```
 
 ### 测试结果
+
+Day 26-B（2026-12-26）全量 87 个文件、2493/2493 通过。工作区集成测试见 `tests/tools/workspace-tools.test.ts`，真实搜索用例要求安装 ripgrep。
 
 Day 26-A（2026-12-25）新增 15 项 CLI 审批、Session 和取消测试。全量 84 个文件、2440/2440 通过。源码及新增测试通过严格类型检查。详见 [Day26](docs/learning/day26.md)。
 
@@ -951,6 +960,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 | Day 24：File Mutation & Security | 完成。隔离创建、拒绝覆盖、取消与并发测试、真实 CLI 验证 | [学习日记](docs/learning/day24.md) |
 | Day 25：Human-in-the-loop | 完成进程内审批与恢复 | [学习日记](docs/learning/day25.md) |
 | Day 26-A：CLI 人工审批 | 完成逐项审批、多轮恢复、取消清理和历史提交 | [学习日记](docs/learning/day26.md) |
+| Day 26-B：Workspace | 完成工作区注入、路径策略和审批创建 | [学习日记](docs/learning/day26.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
