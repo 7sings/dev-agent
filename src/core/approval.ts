@@ -31,7 +31,7 @@ const approvalBaseSchema = z.strictObject({
     canonicalArgs: z.string().min(1),
 });
 
-const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
+export const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 
 const unsignedCreateFileApprovalSchema =
     approvalBaseSchema.extend({

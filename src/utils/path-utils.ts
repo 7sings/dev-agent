@@ -1,3 +1,4 @@
+import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 
 export function isPathInside(
@@ -10,4 +11,28 @@ export function isPathInside(
         relative !== '..' &&
         !relative.startsWith(`..${path.sep}`) &&
         !path.isAbsolute(relative);
+}
+
+/**
+ * 
+ * @param string dirPath 规范化后的路径
+ */
+export async function assertSafeDirectory(
+    dirPath: string,
+): Promise<void> {
+    // 使用 lstat 拒绝软链接、非目录对象
+    const normalizedPath = path.resolve(dirPath);
+    const info = await lstat(normalizedPath);
+    if (info.isSymbolicLink()) {
+        throw new Error(`root can not be a symbolic link!`);
+    }
+    if (!info.isDirectory()) {
+        throw new Error(`root is not a directory!`);
+    }
+    const actualPath = await realpath(normalizedPath);
+    // 使用 realpath 检查真实路径是否发生变化
+
+    if (actualPath !== normalizedPath) {
+        throw new Error(`the dir path has changed!`);
+    }
 }

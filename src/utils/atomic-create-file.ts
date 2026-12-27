@@ -20,8 +20,9 @@ import path from 'node:path';
  */
 export async function atomicCreateFile(
     targetPath: string,
-    content: string,
+    content: string | Buffer,
     signal?: AbortSignal,
+    mode?: number,
 ): Promise<void> {
     signal?.throwIfAborted();
     const actualPath = path.resolve(targetPath);
@@ -35,7 +36,7 @@ export async function atomicCreateFile(
         signal?.throwIfAborted();
 
 
-        await writeFile(tempFilePath, content, { signal, flag: 'wx', encoding: 'utf-8' })
+        await writeFile(tempFilePath, content, { signal, flag: 'wx', mode })
         signal?.throwIfAborted();
         await link(tempFilePath, actualPath);
 
