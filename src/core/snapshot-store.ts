@@ -98,7 +98,7 @@ export class FileSnapshotStore implements SnapshotStore {
         await assertSafeDirectory(chunkDir);
 
         try {
-            await atomicCreateFile(targetPath, copyBytes, undefined, 0o600);
+            await atomicCreateFile(targetPath, copyBytes, { mode: 0o600 });
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
                 throw error;

@@ -38,7 +38,7 @@ export function createFileTool(target: string | Workspace): Tool {
             if (typeof target !== 'string' && filePath !== join(artifactRoot, fileName)) {
                 throw new Error('Workspace root has changed');
             }
-            await atomicCreateFile(filePath, content, signal);
+            await atomicCreateFile(filePath, content, { signal });
             return { fileName, bytesWritten };
         },
     });

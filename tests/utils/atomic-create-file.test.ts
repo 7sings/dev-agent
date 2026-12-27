@@ -60,7 +60,7 @@ describe('atomicCreateFile', () => {
         const controller = new AbortController();
         const reason = new Error('cancel before start');
         controller.abort(reason);
-        await expect(atomicCreateFile(target, 'content', controller.signal)).rejects.toBe(reason);
+        await expect(atomicCreateFile(target, 'content', { signal: controller.signal })).rejects.toBe(reason);
         await expect(readdir(root)).resolves.toEqual([]);
     });
 
@@ -85,7 +85,7 @@ describe('atomicCreateFile', () => {
             controller.abort(reason);
         });
 
-        await expect(atomicCreateFile(target, 'staged content', controller.signal)).rejects.toBe(reason);
+        await expect(atomicCreateFile(target, 'staged content', { signal: controller.signal })).rejects.toBe(reason);
         await expect(readdir(root)).resolves.toEqual([]);
     });
 });
