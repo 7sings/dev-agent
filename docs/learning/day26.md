@@ -1,4 +1,4 @@
-# Day26 · 从命令行审批文件创建
+# Day26 · 从命令行审批到文件版本快照
 
 2026-12-25 至 26 · A/B 已完成。[学习路线](../roadmap.md) · [交接快照](../progress.md)
 
@@ -50,4 +50,24 @@ Day25 的 Graph 已能返回暂停状态。今天要解决的问题是，用户�
 
 [工作区集成测试](../../tests/tools/workspace-tools.test.ts)包含 24 项。全量 87 个文件、2493 项通过。另用 Mock 模型启动真实 CLI，分别验证指定目录与当前目录。读取 README、批准 A、拒绝 B、回读 A 均通过。模拟宿主禁用了外部 MCP 和插件，没有调用真实模型。
 
-下一步讨论已有文件的 Diff、审批快照和并发修改检测。
+## Day26-C1 至 C3（2026-12-27）
+
+### C1 · 审批适配器
+
+用 Zod 判别联合关联工具名和快照。框架负责参数解析、规范化和指纹计算。Graph 在运行时上下文中注入适配器，首次调用 prepare，恢复时调用 validate。Checkpoint 保存可序列化的数据。重复解析可能触发二次转换，所以审批前检查本次参数再次解析后的结果是否一致。
+
+### C2 · 精确替换和展示
+
+[applyExactEdit](../../src/utils/apply-exact-edit.ts) 用首次和末次匹配位置判断唯一性。比如在 aaa 中查找 aa，两个起点分别是 0 和 1。使用 slice 拼接保留替换文本中的 $& 等字面量。[createEditDiff](../../src/utils/create-edit-diff.ts) 使用 diff 生成上下各三行上下文的 Unified Diff。CLI 展示和审批仍待接入。
+
+### C3 · 版本快照
+
+[FileSnapshotStore](../../src/core/snapshot-store.ts) 在首次等待前复制 Buffer，按 SHA-256 前两位分片。临时文件完整写入后用硬链接发布。同内容并发写入时，遇到 EEXIST 就读取并校验已有对象，损坏时保留现场并报错。
+
+has 只检查目录和普通文件元数据。分片或文件缺失返回 false，根目录消失和权限异常向上传播。load 还会验证摘要。测试发现，只校验父目录会让指向相同内容的软链接通过哈希校验，因此两者都复用 assertSnapshotFile。检查与读取之间仍有竞态窗口。
+
+### 验证与后续
+
+[精确替换](../../tests/utils/apply-exact-edit.test.ts) 15 项，[快照存储](../../tests/core/snapshot-store.test.ts) 21 项。全量 89 个文件、2537 项通过，源码和这两份测试通过严格类型检查。
+
+C4 计划在用户批准后核对原文版本，写入前保存旧内容。C5 再追踪版本历史，回滚前检查是否存在后续人工修改。文件历史需要独立于 Graph 任务清理。

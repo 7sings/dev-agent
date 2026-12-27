@@ -1,10 +1,16 @@
 # 当前学习状态（交接快照）
 
-2026-12-26 · Day26-B 已完成。下一次从 **Day26-C · 编辑与 Diff 审批** 开始。
+2026-12-27 · Day26-C3 已完成。下一步是 **Day26-C4 · edit_file 与 Diff 审批**。
 
 ## 下次会话起点
 
-先读 AGENTS.md、[路线图](roadmap.md) 和 [Day26 日记](learning/day26.md)。从“审批期间文件被别人改了怎么办”开始，先讨论原文快照、Diff 和执行前复核，再决定编辑接口。用户希望参与关键设计，重复实现与测试可由 AI 完成。只读 Reviewer 顺延至 Day26-D。
+先读 AGENTS.md、[路线图](roadmap.md) 和 [Day26 日记](learning/day26.md)。先设计 edit_file 参数、路径和文件大小限制，再把完整 Diff 与原文哈希绑定到审批快照。当前只有 create_file 注册了审批适配器。审批期间原文有变化时拒绝旧操作，重新生成方案。用户参与关键设计，重复实现和测试由 AI 辅助。
+
+## Day26-C1 至 C3 验收结果
+
+- Graph 通过运行时注册表生成审批快照，Guard 复核参数与执行环境。精确替换和 Diff 生成均为纯函数。
+- FileSnapshotStore 已独立验证。has 检查存在性，load 验证内容，save 原子发布并检查已有对象。目录与文件检查后仍存在路径被替换的时间窗口。
+- 89 个测试文件、2537 项通过。源码和两份新增测试通过严格类型检查。尚未接通编辑、历史记录、回滚或快照回收。
 
 ## Day26-B 验收结果
 
@@ -67,4 +73,4 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 
 ## 新会话提示词
 
-继续 dev-agent Day26-C。先讨论如何展示文件 Diff、绑定审批时的原文版本，并在文件变化时拒绝过期操作。
+继续 dev-agent Day26-C4。先讨论 edit_file 的输入和审批展示，再接入已有的精确替换、Diff 和快照存储。每次只推进一个验收点。

@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day26-B 已支持指定工作区和已有子目录内的审批创建。默认使用进程当前目录，内置文件工具默认只读。**
+**当前进度：Day26-C3 已完成审批适配器、精确替换、Unified Diff 生成和文件快照存储。** CLI 默认只读，启用创建权限后可逐项审批新文件。编辑已有文件和回滚尚未接入。
 
 ## 功能
 
@@ -756,6 +756,8 @@ npm run test:coverage
 
 ### 测试结果
 
+Day 26-C3（2026-12-27）全量 89 个文件、2537/2537 通过。新增 [精确替换测试](tests/utils/apply-exact-edit.test.ts) 和 [文件快照测试](tests/core/snapshot-store.test.ts)。
+
 Day 26-B（2026-12-26）全量 87 个文件、2493/2493 通过。工作区集成测试见 `tests/tools/workspace-tools.test.ts`，真实搜索用例要求安装 ripgrep。
 
 Day 26-A（2026-12-25）新增 15 项 CLI 审批、Session 和取消测试。全量 84 个文件、2440/2440 通过。源码及新增测试通过严格类型检查。详见 [Day26](docs/learning/day26.md)。
@@ -961,6 +963,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 | Day 25：Human-in-the-loop | 完成进程内审批与恢复 | [学习日记](docs/learning/day25.md) |
 | Day 26-A：CLI 人工审批 | 完成逐项审批、多轮恢复、取消清理和历史提交 | [学习日记](docs/learning/day26.md) |
 | Day 26-B：Workspace | 完成工作区注入、路径策略和审批创建 | [学习日记](docs/learning/day26.md) |
+| Day 26-C1 至 C3 | 审批适配器、精确替换、Diff 生成、内容寻址快照 | [学习日记](docs/learning/day26.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
 
