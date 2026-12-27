@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { createApprovalAdapterRegistry, hasApprovalAdapter } from '../../src/core/approval-adapter.js';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,12 +17,12 @@ import {
 
 const args = { fileName: 'hello.ts', content: '你好\n' };
 
-function snapshot(toolCallId: string, fileName = 'hello.ts'): PendingApproval {
+function snapshot(toolCallId: string, fileName = 'hello.ts') {
     const data = {
         toolCallId,
         toolName: 'create_file',
         canonicalArgs: JSON.stringify({ content: 'hello', fileName }),
-        absolutePath: '/artifacts/' + fileName,
+        snapshot: { absolutePath: '/artifacts/' + fileName },
     } as const;
     return { ...data, fingerprint: calculateFingerprint(data) };
 }
@@ -29,22 +31,37 @@ describe('calculateFingerprint', () => {
     const base = snapshot('call_1');
 
     it('uses a canonical UTF-8 SHA-256 digest of exactly the operation fields', () => {
-        const { absolutePath, canonicalArgs, toolCallId, toolName } = base;
-        const json = JSON.stringify({ absolutePath, canonicalArgs, toolCallId, toolName });
+        const { snapshot, canonicalArgs, toolCallId, toolName } = base;
+        const json = JSON.stringify({ canonicalArgs, snapshot, toolCallId, toolName });
         const expected = createHash('sha256').update(json, 'utf8').digest('hex');
-        expect(calculateFingerprint({ toolName, toolCallId, canonicalArgs, absolutePath })).toBe(expected);
+        expect(calculateFingerprint({ toolName, toolCallId, canonicalArgs, snapshot })).toBe(expected);
         expect(calculateFingerprint(base)).toBe(expected);
+    });
+
+    it('binds the operation and the version of the file to the approval', () => {
+        const edit = {
+            ...base, toolName: 'edit_file' as const,
+            snapshot: { ...base.snapshot, contentHash: 'a'.repeat(64) },
+        };
+        const digest = calculateFingerprint(edit);
+        expect(digest).not.toBe(base.fingerprint);
+        expect(calculateFingerprint({
+            ...edit, snapshot: { ...edit.snapshot, contentHash: 'b'.repeat(64) },
+        })).not.toBe(digest);
     });
 
     it.each([
         { toolCallId: 'call_2' },
-        { toolName: 'other_tool' },
         { canonicalArgs: JSON.stringify({ content: 'changed', fileName: 'hello.ts' }) },
-        { absolutePath: '/other/hello.ts' },
+        { snapshot: { absolutePath: '/other/hello.ts' } },
     ])('binds the changed field %j', change => {
         expect(calculateFingerprint({ ...base, ...change })).not.toBe(base.fingerprint);
     });
 });
+
+function prepareCreate(id: string, input: unknown, root: string) {
+    return createPendingApproval(id, 'create_file', input, createApprovalAdapterRegistry({ root }));
+}
 
 describe('createPendingApproval', () => {
     let root: string;
@@ -57,16 +74,40 @@ describe('createPendingApproval', () => {
         await rm(root, { recursive: true, force: true });
     });
 
+    it('freezes both the registry and the registered adapter', () => {
+        const registry = createApprovalAdapterRegistry({ root });
+        expect(Object.isFrozen(registry)).toBe(true);
+        expect(Object.isFrozen(registry.create_file)).toBe(true);
+        expect(hasApprovalAdapter(registry, 'create_file')).toBe(true);
+    });
+
+    it.each(['constructor', '__proto__', 'toString', 'edit_file'])('rejects unregistered tool %s', async name => {
+        const registry = createApprovalAdapterRegistry({ root });
+        expect(hasApprovalAdapter(registry, name)).toBe(false);
+        await expect(createPendingApproval('id', name, args, registry)).rejects.toThrow(/approved/);
+    });
+
+    it('rejects transformations that change approved content on a second parse', async () => {
+        const { create_file } = createApprovalAdapterRegistry({ root });
+        const parameters = z.strictObject({
+            fileName: z.string(),
+            content: z.string().transform(value => value + '\n'),
+        });
+        await expect(createPendingApproval('id', 'create_file', args, {
+            create_file: { ...create_file, parameters },
+        })).rejects.toThrow(/not idempotent/);
+    });
+
     it('canonicalizes key order, preserves content and creates no files', async () => {
-        const first = await createPendingApproval('call_1', args, root);
-        const reversed = await createPendingApproval('call_1', {
+        const first = await prepareCreate('call_1', args, root);
+        const reversed = await prepareCreate('call_1', {
             content: args.content, fileName: args.fileName,
         }, root);
         expect(first).toEqual({
             toolName: 'create_file',
             toolCallId: 'call_1',
             canonicalArgs: JSON.stringify({ content: args.content, fileName: args.fileName }),
-            absolutePath: join(await realpath(root), args.fileName),
+            snapshot: { absolutePath: join(await realpath(root), args.fileName) },
             fingerprint: calculateFingerprint(first),
         });
         expect(reversed).toEqual(first);
@@ -75,24 +116,24 @@ describe('createPendingApproval', () => {
 
     it('binds the resolved output directory even for identical arguments', async () => {
         const other = await mkdtemp(join(root, 'other-'));
-        const first = await createPendingApproval('call_1', args, root);
-        const second = await createPendingApproval('call_1', args, other);
+        const first = await prepareCreate('call_1', args, root);
+        const second = await prepareCreate('call_1', args, other);
         expect(first.fingerprint).not.toBe(second.fingerprint);
     });
 
     it('accepts exactly 64 KiB and rejects one additional UTF-8 byte', async () => {
         const content = '🦆'.repeat(16384);
         expect(Buffer.byteLength(content)).toBe(65536);
-        await expect(createPendingApproval('id', { ...args, content }, root)).resolves.toMatchObject({
+        await expect(prepareCreate('id', { ...args, content }, root)).resolves.toMatchObject({
             toolCallId: 'id',
         });
-        await expect(createPendingApproval('id', { ...args, content: content + 'a' }, root))
+        await expect(prepareCreate('id', { ...args, content: content + 'a' }, root))
             .rejects.toThrow(RangeError);
         expect(await readdir(root)).toEqual([]);
     });
 
     it.each(['', ' \t\n'])('rejects blank ID %j', async id => {
-        await expect(createPendingApproval(id, args, root)).rejects.toThrow();
+        await expect(prepareCreate(id, args, root)).rejects.toThrow();
     });
 
     it.each([
@@ -103,7 +144,7 @@ describe('createPendingApproval', () => {
         { ...args, overwrite: true },
         { fileName: 'missing-content.ts' },
     ])('rejects invalid arguments %j', async input => {
-        await expect(createPendingApproval('id', input, root)).rejects.toThrow();
+        await expect(prepareCreate('id', input, root)).rejects.toThrow();
     });
 });
 

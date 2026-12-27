@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApprovalAdapterRegistry } from '../../src/core/approval-adapter.js';
 import { calculateFingerprint, createPendingApproval } from '../../src/core/approval.js';
 import { guardApprovedTool, type ApprovedToolGuardInput } from '../../src/core/tool-guard.js';
 import { createFileTool } from '../../src/tools/create-file.js';
@@ -15,8 +16,10 @@ describe('guardApprovedTool', () => {
         base = await mkdtemp(join(tmpdir(), 'agent-guard-'));
         const artifactRoot = join(base, 'artifacts');
         await mkdir(artifactRoot);
-        const pendingApproval = await createPendingApproval('call_1', args, artifactRoot);
+        const approvalAdapters = createApprovalAdapterRegistry({ root: artifactRoot });
+        const pendingApproval = await createPendingApproval('call_1', 'create_file', args, approvalAdapters);
         input = {
+            approvalAdapters,
             artifactRoot,
             pendingApproval: Object.freeze(pendingApproval),
             decision: {
@@ -91,12 +94,17 @@ describe('guardApprovedTool', () => {
 
     it('detects a changed snapshot path despite matching stored fingerprints', async () => {
         await expectDenied({
-            pendingApproval: { ...input.pendingApproval, absolutePath: join(base, 'other.ts') },
+            pendingApproval: {
+                ...input.pendingApproval, toolName: 'create_file',
+                snapshot: { absolutePath: join(base, 'other.ts') },
+            },
         });
     });
 
     // Keep both fingerprints consistent to reach argument parsing and path revalidation.
     it.each([
+        ['valid but different path', JSON.stringify({ content: args.content, fileName: 'other.ts' })],
+        ['noncanonical arguments', JSON.stringify(args)],
         ['invalid JSON', '{'],
         ['invalid content', JSON.stringify({ ...args, content: null })],
         ['path traversal', JSON.stringify({ ...args, fileName: '../escape.ts' })],

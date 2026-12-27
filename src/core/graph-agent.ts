@@ -65,6 +65,7 @@ import type { AgentEventHandler } from './agent-events.js';
 import { approvalRequestSchema, createPendingApproval, validateApprovalResponse, type ApprovalDecision, type ApprovalRequest, type ApprovalResponse, type PendingApproval } from './approval.js';
 import { evaluateToolPolicy, type ToolPolicyContext } from './tool-policy.js';
 import { randomUUID } from 'node:crypto';
+import { createApprovalAdapterRegistry, type ApprovalAdapterRegistry } from './approval-adapter.js';
 import { guardApprovedTool } from './tool-guard.js';
 
 import { MemorySaver } from '@langchain/langgraph';
@@ -75,6 +76,7 @@ const RuntimeContextSchema = z.object({
     toolTimeoutMs: z.number().int().positive(),
     policyContext: z.custom<ToolPolicyContext>(),
     artifactRoot: z.string().optional(),
+    approvalAdapters: z.custom<ApprovalAdapterRegistry>().optional(),
     taskId: z.string().min(1),
     onEvent: z.custom<AgentEventHandler>(
         value => typeof value === 'function'
@@ -330,15 +332,19 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             toolTimeoutMs,
             artifactRoot,
         } = taskConfig;
+        const approvalAdapters = artifactRoot
+            ? createApprovalAdapterRegistry(Object.freeze({ root: artifactRoot }))
+            : undefined;
 
         return {
+            approvalAdapters,
             llmTimeoutMs,
             llmMaxRetries,
             toolTimeoutMs,
             onEvent: options.onEvent,
             policyContext: {
                 deniedTools: new Set<string>(),
-                approvableTools: new Set(['create_file']),
+                approvableTools: new Set(Object.keys(approvalAdapters ?? {})),
                 approvalRequiredTools: new Set(['create_file']),
             },
             artifactRoot,
@@ -731,7 +737,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
         if (!context) {
             throw new Error('Missing runtime context');
         }
-        const { artifactRoot, policyContext, taskId } = context;
+        const { approvalAdapters, policyContext, taskId } = context;
         const toolCalls = response?.tool_calls;
 
         if (!toolCalls || toolCalls.length === 0) {
@@ -787,7 +793,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             } else if (policy.kind === 'allow') {
                 directToolCallIds.push(call.id);
             } else if (policy.kind === 'ask') {
-                if (name !== 'create_file' || !artifactRoot) {
+                if (!approvalAdapters) {
                     results.set(
                         call.id,
                         createFailedToolMessage(
@@ -803,8 +809,9 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
 
                     const approval = await createPendingApproval(
                         call.id,
+                        name,
                         args,
-                        artifactRoot,
+                        approvalAdapters,
                     );
 
                     signal?.throwIfAborted();
@@ -1030,8 +1037,8 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 fail(callId, `Tool "${toolName}" is not registered.`);
                 continue;
             }
-            const { artifactRoot, policyContext } = context;
-            if (!artifactRoot) {
+            const { artifactRoot, approvalAdapters, policyContext } = context;
+            if (!artifactRoot || !approvalAdapters) {
                 fail(callId, 'Artifact root is unavailable.');
                 continue;
             }
@@ -1040,6 +1047,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 policyContext,
                 pendingApproval,
                 decision,
+                approvalAdapters,
                 artifactRoot,
             });
 

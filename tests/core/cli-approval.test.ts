@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline/promises';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatCompletionMessage } from 'openai/resources/chat/completions';
-import { askApprovals, escapeTerminalText, formatApproval } from '../../src/cli/approval.js';
+import { askApprovals, escapeTerminalField, escapeTerminalText, formatApproval } from '../../src/cli/approval.js';
 import type { ApprovalRequest, ApprovalResponse } from '../../src/core/approval.js';
 import { GraphAgentRuntime } from '../../src/core/graph-agent.js';
 import { LLMClient } from '../../src/core/llm.js';
@@ -21,9 +21,9 @@ afterEach(async () => {
 
 function snapshot(content: string) {
     return {
-        toolName: 'create_file', toolCallId: 'a', fingerprint: 'a'.repeat(64),
+        toolName: 'create_file' as const, toolCallId: 'a', fingerprint: 'a'.repeat(64),
         canonicalArgs: JSON.stringify({ fileName: 'a.ts', content }),
-        absolutePath: '/tmp/a.ts',
+        snapshot: { absolutePath: '/tmp/a.ts' },
     };
 }
 
@@ -111,8 +111,9 @@ describe('审批展示', () => {
     });
 
     it('路径和工具名单行显示，UTF-8 大小使用原始正文', () => {
-        const text = formatApproval({ ...snapshot('中😀\r'), toolName: 'x\ty', absolutePath: '/a\nSize: 0' });
-        expect(text).toContain('Tool: x\\ty\nPath: /a\\nSize: 0\nSize: 8 bytes');
+        const text = formatApproval({ ...snapshot('中😀\r'), snapshot: { absolutePath: '/a\nSize: 0' } });
+        expect(escapeTerminalField('x\ty')).toBe('x\\ty');
+        expect(text).toContain('Tool: create_file\nPath: /a\\nSize: 0\nSize: 8 bytes');
         expect(text).toContain('中😀\\x0d');
     });
 

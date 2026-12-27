@@ -1,3 +1,4 @@
+import { createApprovalAdapterRegistry } from '../../src/core/approval-adapter.js';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -97,11 +98,12 @@ describe('workspace create_file', () => {
         const tool = registry.get('create_file');
         if (!tool || !artifactRoot) throw new Error('Missing create tool');
         expect(tool.permission).toBe('ask');
-        const pendingApproval = await createPendingApproval('call', args, artifactRoot);
-        expect(pendingApproval.absolutePath).toBe(join(root, args.fileName));
+        const approvalAdapters = createApprovalAdapterRegistry({ root: artifactRoot });
+        const pendingApproval = await createPendingApproval('call', 'create_file', args, approvalAdapters);
+        expect(pendingApproval.snapshot.absolutePath).toBe(join(root, args.fileName));
         expect(await readdir(join(root, 'src/utils'))).toEqual([]);
         const decision = { toolCallId: 'call', decision: 'approved' as const, fingerprint: pendingApproval.fingerprint };
-        const input = { pendingApproval, tool, policyContext, decision, artifactRoot };
+        const input = { pendingApproval, tool, policyContext, decision, approvalAdapters, artifactRoot };
         expect(await guardApprovedTool(input)).toEqual({ kind: 'pass' });
         await tool.execute(args);
         await expect(tool.execute({ ...args, content: 'other' })).rejects.toMatchObject({ code: 'EEXIST' });
@@ -114,9 +116,10 @@ describe('workspace create_file', () => {
     it('rejects a tool bound to a different directory even with valid approval data', async () => {
         const tool = createBuiltinRegistry(base).registry.get('create_file');
         if (!tool) throw new Error('Missing create tool');
-        const pendingApproval = await createPendingApproval('call', args, root);
+        const approvalAdapters = createApprovalAdapterRegistry({ root });
+        const pendingApproval = await createPendingApproval('call', 'create_file', args, approvalAdapters);
         const decision = { toolCallId: 'call', decision: 'approved' as const, fingerprint: pendingApproval.fingerprint };
-        expect(await guardApprovedTool({ tool, decision, policyContext, artifactRoot: root, pendingApproval }))
+        expect(await guardApprovedTool({ tool, decision, policyContext, approvalAdapters, artifactRoot: root, pendingApproval }))
             .toMatchObject({ kind: 'deny' });
     });
 
@@ -128,7 +131,10 @@ describe('workspace create_file', () => {
     );
 
     it('does not create a missing parent during approval', async () => {
-        await expect(createPendingApproval('call', { ...args, fileName: 'newdir/foo.ts' }, root)).rejects.toThrow();
+        const adapters = createApprovalAdapterRegistry({ root });
+        await expect(createPendingApproval('call', 'create_file', {
+            ...args, fileName: 'newdir/foo.ts',
+        }, adapters)).rejects.toMatchObject({ code: 'ENOENT' });
         expect(await readdir(root)).not.toContain('newdir');
     });
 
@@ -136,12 +142,13 @@ describe('workspace create_file', () => {
         const { registry } = createBuiltinRegistry({ workspace: await createWorkspace(root), allowCreateFile: true });
         const tool = registry.get('create_file');
         if (!tool) throw new Error('Missing create tool');
-        const pendingApproval = await createPendingApproval('call', args, root);
+        const approvalAdapters = createApprovalAdapterRegistry({ root });
+        const pendingApproval = await createPendingApproval('call', 'create_file', args, approvalAdapters);
         const decision = { toolCallId: 'call', decision: 'approved' as const, fingerprint: pendingApproval.fingerprint };
         const parent = join(root, 'src/utils');
         await rename(parent, join(root, 'src/old'));
         await symlink(base, parent, 'dir');
-        expect(await guardApprovedTool({ tool, decision, policyContext, artifactRoot: root, pendingApproval }))
+        expect(await guardApprovedTool({ tool, decision, policyContext, approvalAdapters, artifactRoot: root, pendingApproval }))
             .toMatchObject({ kind: 'deny' });
         await expect(tool.execute(args)).rejects.toThrow();
         expect(await readdir(base)).toEqual(['project']);

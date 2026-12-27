@@ -1,6 +1,8 @@
+import canonicalize from 'canonicalize';
+import { hasApprovalAdapter, type ApprovalAdapterRegistry } from './approval-adapter.js';
 import { hasCreateFileRoot } from '../tools/create-file.js';
 import type { Tool } from "../tools/types";
-import { type PendingApproval, type ApprovalDecision, calculateFingerprint, createPendingApproval } from "./approval";
+import { type PendingApproval, type ApprovalDecision, calculateFingerprint } from "./approval";
 import { evaluateToolPolicy, type ToolPolicyContext } from "./tool-policy";
 
 export type ToolGuardResult =
@@ -19,15 +21,16 @@ export interface ApprovedToolGuardInput {
     readonly decision: ApprovalDecision;
     /** 当前宿主实际授权的写入目录 */
     readonly artifactRoot: string;
+    readonly approvalAdapters: ApprovalAdapterRegistry;
 }
 
 export async function guardApprovedTool(
     input: ApprovedToolGuardInput,
 ): Promise<ToolGuardResult> {
-    const { pendingApproval, tool, policyContext, decision, artifactRoot } = input;
+    const { pendingApproval, tool, policyContext, decision, artifactRoot, approvalAdapters } = input;
 
 
-    if (tool.name !== 'create_file') {
+    if (!hasApprovalAdapter(approvalAdapters, pendingApproval.toolName)) {
         return {
             kind: 'deny',
             reason: `Tool: ${tool.name} is not allowed`
@@ -39,7 +42,7 @@ export async function guardApprovedTool(
             reason: `The tool name and approval tool name mismatch!`
         }
     }
-    if (!hasCreateFileRoot(tool, artifactRoot)) {
+    if (tool.name === 'create_file' && !hasCreateFileRoot(tool, artifactRoot)) {
         return { kind: 'deny', reason: 'The registered write root does not match the approval context.' };
     }
     const policyResult = evaluateToolPolicy(tool, policyContext);
@@ -76,16 +79,12 @@ export async function guardApprovedTool(
                 reason: 'The approval fingerprint has changed!'
             }
         }
-        const args: unknown = JSON.parse(
-            pendingApproval.canonicalArgs
-        );
-        const snapshot = await createPendingApproval(decision.toolCallId, args, artifactRoot);
-        if (snapshot.fingerprint !== pendingApproval.fingerprint) {
-            return {
-                kind: 'deny',
-                reason: 'The approval fingerprint has changed!'
-            }
+        const adapter = approvalAdapters[pendingApproval.toolName];
+        const args = adapter.parameters.parse(JSON.parse(pendingApproval.canonicalArgs));
+        if (canonicalize(args) !== pendingApproval.canonicalArgs) {
+            return { kind: 'deny', reason: 'The approved arguments have changed.' };
         }
+        await adapter.validate(args, pendingApproval.snapshot);
     } catch {
         return {
             kind: 'deny',
