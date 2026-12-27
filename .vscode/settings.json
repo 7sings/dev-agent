@@ -3,6 +3,7 @@
         "approvable",
         "checkpointer",
         "langgraph",
-        "modelcontextprotocol"
+        "modelcontextprotocol",
+        "reparsed"
     ]
 }

@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import canonicalize from 'canonicalize';
-import { createFileParamsSchema, MAX_CREATE_FILE_SIZE } from "../tools/create-file";
-import { resolveSafeCreatePath } from "../utils/safe-create-path";
 import { z } from 'zod';
+import { hasApprovalAdapter, type ApprovalAdapterRegistry } from "./approval-adapter";
 
 const approvalDecisionSchema = z.discriminatedUnion('decision', [
     z.strictObject({
@@ -27,14 +26,50 @@ export const approvalResponseSchema = z.strictObject({
     decisions: z.array(approvalDecisionSchema).min(1),
 });
 
-export const pendingApprovalSchema = z.strictObject({
+const approvalBaseSchema = z.strictObject({
     toolCallId: z.string().regex(/\S/),
-    toolName: z.string().regex(/\S/),
     canonicalArgs: z.string().min(1),
-    fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-    absolutePath: z.string().min(1),
 });
 
+const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
+
+const unsignedCreateFileApprovalSchema =
+    approvalBaseSchema.extend({
+        toolName: z.literal('create_file'),
+        snapshot: z.strictObject({
+            absolutePath: z.string().min(1),
+        }),
+    });
+
+const unsignedEditFileApprovalSchema =
+    approvalBaseSchema.extend({
+        toolName: z.literal('edit_file'),
+        snapshot: z.strictObject({
+            absolutePath: z.string().min(1),
+            contentHash: sha256Schema,
+        }),
+    });
+
+
+export const unsignedApprovalSchema = z.discriminatedUnion(
+    'toolName',
+    [
+        unsignedCreateFileApprovalSchema,
+        unsignedEditFileApprovalSchema,
+    ],
+);
+
+export const pendingApprovalSchema = z.discriminatedUnion(
+    'toolName',
+    [
+        unsignedCreateFileApprovalSchema.extend({
+            fingerprint: sha256Schema,
+        }),
+        unsignedEditFileApprovalSchema.extend({
+            fingerprint: sha256Schema,
+        }),
+    ],
+);
 export const approvalRequestSchema = z.strictObject({
     requestId: z.string().regex(/\S/),
     taskId: z.string().regex(/\S/),
@@ -42,53 +77,76 @@ export const approvalRequestSchema = z.strictObject({
 });
 
 
-export type PendingApproval = z.infer<typeof pendingApprovalSchema>
+
+
+export type UnsignedApproval = z.infer<typeof unsignedApprovalSchema>;
+
+export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
+
+export type ApprovableToolName = PendingApproval['toolName'];
+
+export type ApprovalSnapshotMap = {
+    [K in ApprovableToolName]: Extract<
+        PendingApproval,
+        { toolName: K }
+    >['snapshot'];
+};
+
 export type ApprovalRequest = z.infer<typeof approvalRequestSchema>
 
 
 export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;
 
+
 export function calculateFingerprint(
-    approval: Omit<PendingApproval, 'fingerprint'>
+    approval: UnsignedApproval & { fingerprint?: string },
 ): string {
-    const { toolCallId, toolName, canonicalArgs, absolutePath } = approval;
-    const str = canonicalize({ toolCallId, toolName, canonicalArgs, absolutePath });
+    const { fingerprint: _, ...unsigned } = approval;
+
+    const validated = unsignedApprovalSchema.parse(unsigned);
+    const str = canonicalize(validated);
+
     if (!str) {
-        throw new Error(`Serialize the approval failed!`);
+        throw new Error('Failed to serialize approval.');
     }
-    const fingerprint = createHash('sha256')
+
+    return createHash('sha256')
         .update(str)
         .digest('hex');
-
-    return fingerprint;
 }
-
 export async function createPendingApproval(
     toolCallId: string,
-    args: unknown,
-    artifactRoot: string,
+    toolName: string,
+    rawArgs: unknown,
+    registry: ApprovalAdapterRegistry,
 ): Promise<PendingApproval> {
 
     if (typeof toolCallId !== 'string' || !/\S/.test(toolCallId)) {
         throw new Error('Invalid tool_call_id');
     }
-    const { content, fileName } = createFileParamsSchema.parse(args);
-    if (Buffer.byteLength(content, 'utf8') > MAX_CREATE_FILE_SIZE) {
-        throw new RangeError('Content must not exceed 64 KiB in UTF-8.');
+    if (!hasApprovalAdapter(registry, toolName)) {
+        throw new Error(`The tool: ${toolName} can not be approved!`);
     }
-    const filePath = await resolveSafeCreatePath(artifactRoot, fileName);
+    const adapter = registry[toolName];
+    const args = adapter.parameters.parse(rawArgs);
+    const canonicalArgs = canonicalize(args);
 
-    const canonicalArgs = canonicalize({ content, fileName });
-    if (!canonicalArgs) {
-        throw new Error(`Serialize the args failed!`)
+    const reparsed = adapter.parameters.parse(args);
+
+    if (!canonicalArgs || canonicalize(reparsed) !== canonicalArgs) {
+        throw new Error(
+            'Tool parameter normalization is not idempotent.'
+        );
     }
 
-    const approval: Omit<PendingApproval, 'fingerprint'> = {
+    const snapshot = await adapter.prepare(args);
+
+    const approval: UnsignedApproval = {
         toolCallId,
-        toolName: 'create_file',
+        toolName,
         canonicalArgs,
-        absolutePath: filePath,
+        snapshot,
     };
 
     return {

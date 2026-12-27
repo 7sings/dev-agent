@@ -71,7 +71,7 @@ export function formatApproval(
     // 8. 拼接格式化字符串并返回
     return [
         `Tool: ${escapeTerminalField(approval.toolName)}`,
-        `Path: ${escapeTerminalField(approval.absolutePath)}`,
+        `Path: ${escapeTerminalField(approval.snapshot.absolutePath)}`,
         `Size: ${size} bytes`,
         `Lines: ${totalLines}`,
         '',
