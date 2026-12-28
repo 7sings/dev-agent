@@ -1,3 +1,4 @@
+import type { ToolExecutionContext } from '../../src/tools/types.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError, APIConnectionError } from 'openai';
 import { z } from 'zod';
@@ -24,7 +25,7 @@ function setup() {
     const llm = new LLMClient({ apiKey: 'test-key', baseURL: 'https://example.com', model: 'test-model' });
     const complete = vi.spyOn(llm, 'complete').mockRejectedValue(new Error('Unexpected LLM call'));
     const registry = new ToolRegistry();
-    const execute = vi.fn(async (args: { value: string }, _signal?: AbortSignal): Promise<unknown> => args.value);
+    const execute = vi.fn(async (args: { value: string }, _context?: ToolExecutionContext): Promise<unknown> => args.value);
     const tool = defineTool({ name: 'demo', permission: 'allow', description: 'test', parameters: z.strictObject({ value: z.string() }), execute });
     registry.register(tool);
     const agent = new GraphAgentRuntime(llm, registry);
@@ -111,7 +112,7 @@ describe('Agent reliability', () => {
         const p = agent.run(messages, { signal: c.signal, toolTimeoutMs: 20, llmTimeoutMs: 1000 });
         await vi.advanceTimersByTimeAsync(20);
         const result = await p;
-        const inner = execute.mock.calls[0]![1]!;
+        const inner = execute.mock.calls[0]![1]!.signal!;
         expect(inner.reason).toBeInstanceOf(TimeoutError);
         expect(inner).not.toBe(c.signal);
         expect(c.signal.aborted).toBe(false);
@@ -156,7 +157,7 @@ describe('Agent reliability', () => {
         const { session, complete, execute } = setup();
         const c = new AbortController();
         complete.mockResolvedValueOnce(calls);
-        execute.mockImplementationOnce(async (_, s) => { await abortableSleep(100, s); return 'late'; });
+        execute.mockImplementationOnce(async (_, s) => { await abortableSleep(100, s?.signal); return 'late'; });
         const before = session.getHistory();
         const p = session.sendWithTools('test', { signal: c.signal });
         const check = expect(p).rejects.toBe('stop');
@@ -164,7 +165,7 @@ describe('Agent reliability', () => {
         expect(execute).toHaveBeenCalledOnce();
         c.abort('stop');
         await check;
-        expect(execute.mock.calls[0]![1]?.reason).toBe('stop');
+        expect(execute.mock.calls[0]![1]?.signal?.reason).toBe('stop');
         expect(execute).toHaveBeenCalledOnce();
         expect(complete).toHaveBeenCalledOnce();
         expect(session.getHistory()).toEqual(before);
@@ -187,15 +188,23 @@ describe('Agent reliability', () => {
         await expect(agent.run(messages, options)).rejects.toThrow(/Invalid/);
         expect(complete).not.toHaveBeenCalled();
     });
+    it('rejects an approval addressed to another tool before dispatch', async () => {
+        const { registry, execute } = setup();
+        await expect(registry.execute('demo', { value: 'test' }, {
+            approval: { toolName: 'create_file', snapshot: { absolutePath: '/project/demo.ts' } },
+        })).rejects.toThrow(/approval does not match/i);
+        expect(execute).not.toHaveBeenCalled();
+    });
+
     it('forwards the exact signal through registry and defineTool, rejecting pre-cancelled calls', async () => {
         const { registry, tool, execute } = setup();
         const c = new AbortController();
         const args = { value: 'test' };
-        await expect(registry.execute('demo', args, c.signal)).resolves.toBe('test');
-        expect(execute.mock.calls[0]![1]).toBe(c.signal);
+        await expect(registry.execute('demo', args, { signal: c.signal })).resolves.toBe('test');
+        expect(execute.mock.calls[0]![1]?.signal).toBe(c.signal);
         c.abort('stop');
-        await expect(registry.execute('demo', args, c.signal)).rejects.toBe('stop');
-        await expect(tool.execute(args, c.signal)).rejects.toBe('stop');
+        await expect(registry.execute('demo', args, { signal: c.signal })).rejects.toBe('stop');
+        await expect(tool.execute(args, { signal: c.signal })).rejects.toBe('stop');
         expect(execute).toHaveBeenCalledOnce();
     });
 });

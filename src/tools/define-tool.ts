@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Tool, ToolPermission } from './types.js';
+import type { Tool, ToolExecutionContext, ToolPermission } from './types.js';
 import type { ChatCompletionFunctionTool } from 'openai/resources';
 
 export interface ToolDefinition<
@@ -15,7 +15,7 @@ export interface ToolDefinition<
 
     execute(
         args: z.output<TSchema>,
-        signal?: AbortSignal
+        context?: ToolExecutionContext
     ): Promise<unknown>;
 }
 
@@ -48,10 +48,10 @@ export function defineTool<
         name,
         schema,
         permission,
-        async execute(args: unknown, signal?: AbortSignal) {
-            signal?.throwIfAborted();
+        async execute(args: unknown, context?: ToolExecutionContext) {
+            context?.signal?.throwIfAborted();
             const safeArgs = parameters.parse(args);
-            return definition.execute(safeArgs, signal);
+            return definition.execute(safeArgs, context);
         }
     }
 

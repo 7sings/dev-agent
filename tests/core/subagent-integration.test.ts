@@ -1,3 +1,4 @@
+import type { ToolExecutionContext } from '../../src/tools/types.js';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -178,7 +179,7 @@ function setup(
     const search = vi.fn(
         async (
             _args: { query: string },
-            _signal?: AbortSignal,
+            _context?: ToolExecutionContext,
         ): Promise<unknown> => ({
             count: 2,
             payload: 'CHILD_ONLY_PAYLOAD',
@@ -500,7 +501,7 @@ describe('Parent-child agent integration', () => {
             .mockResolvedValueOnce(createSearchCall());
 
         search.mockImplementationOnce(
-            (_args, signal) =>
+            (_args, { signal } = {}) =>
                 waitForAbort(signal, observedAbort)
         );
 
@@ -615,7 +616,7 @@ describe('Parent-child agent integration', () => {
             );
 
         search.mockImplementationOnce(
-            (_args, signal) =>
+            (_args, { signal } = {}) =>
                 waitForAbort(signal, observedAbort)
         );
 

@@ -29,7 +29,7 @@ export function createReadFileTool(workspace?: Workspace) {
         }),
         permission: 'allow',
 
-        async execute(args, signal) {
+        async execute(args, { signal } = {}) {
 
             const { path, startLine, limit } = args;
             const safePath = await resolveSourcePath(path, workspace);

@@ -57,7 +57,7 @@ export async function registerMcpTools(
                 },
             },
 
-            async execute(args, signal) {
+            async execute(args, { signal } = {}) {
                 signal?.throwIfAborted();
 
                 const safeArgs = argumentsSchema.parse(args);

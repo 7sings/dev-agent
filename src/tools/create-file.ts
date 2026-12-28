@@ -27,7 +27,7 @@ export function createFileTool(target: string | Workspace): Tool {
         description: 'Create a new UTF-8 file in an existing directory under the authorized root. Never overwrites files.',
         parameters: createFileParamsSchema,
         permission: 'ask',
-        async execute({ fileName, content }, signal) {
+        async execute({ fileName, content }, { signal } = {}) {
             signal?.throwIfAborted();
             const bytesWritten = Buffer.byteLength(content, 'utf8');
             if (bytesWritten > MAX_CREATE_FILE_SIZE) {

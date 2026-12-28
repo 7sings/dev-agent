@@ -511,7 +511,7 @@ describe('registerMcpTools', () => {
         }
 
         await expect(
-            tool.execute({}, controller.signal)
+            tool.execute({}, { signal: controller.signal })
         ).rejects.toBe(reason);
 
         expect(f.callTool).not.toHaveBeenCalled();
@@ -532,7 +532,7 @@ describe('registerMcpTools', () => {
 
         await expect(
             f.registry.execute(
-                'mcp_fs_read', {}, controller.signal
+                'mcp_fs_read', {}, { signal: controller.signal }
             )
         ).rejects.toBe(reason);
 
@@ -547,7 +547,7 @@ describe('registerMcpTools', () => {
         const controller = new AbortController();
 
         await f.registry.execute(
-            'mcp_fs_read', {}, controller.signal
+            'mcp_fs_read', {}, { signal: controller.signal }
         );
 
         expect(f.callTool).toHaveBeenCalledExactlyOnceWith(
@@ -571,7 +571,7 @@ describe('registerMcpTools', () => {
 
         await expect(
             f.registry.execute(
-                'mcp_fs_read', {}, controller.signal
+                'mcp_fs_read', {}, { signal: controller.signal }
             )
         ).rejects.toBe(reason);
     });
@@ -588,7 +588,7 @@ describe('registerMcpTools', () => {
 
         await expect(
             f.registry.execute(
-                'mcp_fs_read', {}, controller.signal
+                'mcp_fs_read', {}, { signal: controller.signal }
             )
         ).rejects.toBe(error);
 

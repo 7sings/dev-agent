@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { createLoadSkillTool } from '../../src/tools/load-skill';
 import { SkillRegistry } from '../../skills/loader';
 import { ToolRegistry } from '../../src/tools/registry';
 
 describe('load_skill', () => {
     let skills: SkillRegistry;
-    let load: ReturnType<typeof vi.spyOn<SkillRegistry, 'load'>>;
+    let load: MockInstance<SkillRegistry['load']>;
     let tool: ReturnType<typeof createLoadSkillTool>;
 
     beforeEach(() => {
@@ -52,7 +52,7 @@ describe('load_skill', () => {
         const controller = new AbortController();
         const reason = new Error('cancelled');
         controller.abort(reason);
-        await expect(tool.execute({ name: 'alpha' }, controller.signal)).rejects.toBe(reason);
+        await expect(tool.execute({ name: 'alpha' }, { signal: controller.signal })).rejects.toBe(reason);
         expect(load).not.toHaveBeenCalled();
     });
     it('rejects cancellation during loading after the loader resolves', async () => {
@@ -62,7 +62,7 @@ describe('load_skill', () => {
             controller.abort(reason);
             return 'Instructions';
         });
-        await expect(tool.execute({ name: 'alpha' }, controller.signal)).rejects.toBe(reason);
+        await expect(tool.execute({ name: 'alpha' }, { signal: controller.signal })).rejects.toBe(reason);
         expect(load).toHaveBeenCalledTimes(1);
     });
 });

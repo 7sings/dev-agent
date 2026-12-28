@@ -250,7 +250,7 @@ describe('createSubagentTool', () => {
 
         await tool.execute(
             { task: 'Review code' },
-            controller.signal
+            { signal: controller.signal }
         );
 
         expect(
@@ -274,7 +274,7 @@ describe('createSubagentTool', () => {
 
         await tool.execute(
             { task: 'Review code' },
-            current.signal
+            { signal: current.signal }
         );
 
         expect(
@@ -293,7 +293,7 @@ describe('createSubagentTool', () => {
         await expect(
             tool.execute(
                 { task: 'Review code' },
-                controller.signal
+                { signal: controller.signal }
             )
         ).rejects.toBe(reason);
 
@@ -315,7 +315,7 @@ describe('createSubagentTool', () => {
         await expect(
             tool.execute(
                 { task: 'Review code' },
-                controller.signal
+                { signal: controller.signal }
             )
         ).rejects.toBe(reason);
 

@@ -49,7 +49,7 @@ export function createSubagentTool(
 
         async execute(
             args,
-            signal
+            { signal } = {},
         ): Promise<SubagentToolResult> {
 
             // 检查 signal 是否已经取消

@@ -130,7 +130,7 @@ try {
             registry.execute(
                 projectToolName,
                 { section: 'basic' },
-                controller.signal
+                { signal: controller.signal }
             ),
             (error: unknown) => error === reason
         );

@@ -62,7 +62,7 @@ async function search(
 ): Promise<SearchResult> {
     return await searchCodeTool.execute(
         args,
-        signal
+        { signal }
     ) as SearchResult;
 }
 

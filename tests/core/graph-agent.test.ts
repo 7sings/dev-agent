@@ -1,3 +1,4 @@
+import type { ToolExecutionContext } from '../../src/tools/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { APIError } from 'openai';
@@ -35,7 +36,7 @@ function setup(context?: ContextManager) {
     const llm = new LLMClient({ apiKey: 'test-key', baseURL: 'https://example.invalid', model: 'test' });
     const complete = vi.spyOn(llm, 'complete').mockRejectedValue(new Error('Unexpected model call'));
     const registry = new ToolRegistry();
-    const execute = vi.fn(async (args: { value: string }, _signal?: AbortSignal): Promise<unknown> => args.value);
+    const execute = vi.fn(async (args: { value: string }, _context?: ToolExecutionContext): Promise<unknown> => args.value);
     registry.register(defineTool({
         permission: 'allow',
         name: 'echo', description: 'Echo a value',
@@ -196,7 +197,7 @@ describe('GraphAgentRuntime reliability and session integration', () => {
         vi.useFakeTimers();
         const { agent, complete, execute } = setup();
         let timedOut = false;
-        execute.mockImplementationOnce((_args, signal) => new Promise((_, reject) => {
+        execute.mockImplementationOnce((_args, { signal } = {}) => new Promise((_, reject) => {
             if (!signal) { reject(new Error('Missing signal')); return; }
             signal.addEventListener('abort', () => { timedOut = true; reject(signal.reason); }, { once: true });
         }));
@@ -239,7 +240,7 @@ describe('GraphAgentRuntime reliability and session integration', () => {
         const controller = new AbortController();
         const reason = new Error('cancel tool');
         let observed = false;
-        execute.mockImplementationOnce((_args, signal) => new Promise((_, reject) => {
+        execute.mockImplementationOnce((_args, { signal } = {}) => new Promise((_, reject) => {
             if (!signal) { reject(new Error('Missing signal')); return; }
             signal.addEventListener('abort', () => { observed = true; reject(signal.reason); }, { once: true });
             controller.abort(reason);

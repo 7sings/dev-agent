@@ -208,7 +208,7 @@ function createFixture() {
             name: 'slow',
             description: 'Wait until cancelled',
             parameters: z.strictObject({}),
-            async execute(_args, signal) {
+            async execute(_args, { signal } = {}) {
                 executions.push('slow');
 
                 assert.ok(signal);
@@ -707,7 +707,7 @@ for (const { name, create } of factories) {
                 name: 'cancel_tool',
                 description: 'Cancel the current task',
                 parameters: z.strictObject({}),
-                async execute(_args, signal) {
+                async execute(_args, { signal } = {}) {
                     executions.push('cancel_tool');
 
                     assert.ok(signal);

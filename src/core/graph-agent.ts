@@ -62,7 +62,7 @@ import type { ToolRegistry } from '../tools/registry.js';
 import type { ContextManager } from './context-manager.js';
 import { ActiveToolSet } from '../tools/active-tool-set.js';
 import type { AgentEventHandler } from './agent-events.js';
-import { approvalRequestSchema, createPendingApproval, validateApprovalResponse, type ApprovalDecision, type ApprovalRequest, type ApprovalResponse, type PendingApproval } from './approval.js';
+import { approvalRequestSchema, createPendingApproval, toExecutionApproval, validateApprovalResponse, type ApprovalDecision, type ApprovalRequest, type ApprovalResponse, type PendingApproval } from './approval.js';
 import { evaluateToolPolicy, type ToolPolicyContext } from './tool-policy.js';
 import { randomUUID } from 'node:crypto';
 import { createApprovalAdapterRegistry, type ApprovalAdapterRegistry } from './approval-adapter.js';
@@ -1071,6 +1071,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                     timeoutMs: context.toolTimeoutMs,
                     signal,
                     activeNames,
+                    approval: toExecutionApproval(pendingApproval),
                 },
             );
             signal?.throwIfAborted();

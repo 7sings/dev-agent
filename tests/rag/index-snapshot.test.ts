@@ -4,11 +4,11 @@ import {
     assertSnapshotCompatibility,
     assertSnapshotConsistency,
     INDEX_SNAPSHOT_VERSION,
-    IndexSnapshot,
+    type IndexSnapshot,
     isSameFingerprint,
     type IndexFingerprint,
 } from '../../src/rag/index-snapshot.js';
-import { CodeChunk } from '../../src/rag/types.js';
+import type { CodeChunk } from '../../src/rag/types.js';
 
 describe('isSameFingerprint', () => {
     const previous: IndexFingerprint = {

@@ -111,7 +111,7 @@ describe('searchCodeTool composition', () => {
             stdout: match('hello\n', 1, join(workspace.root, 'src/core/agent.ts')),
             stderr: '', exitCode: 0,
         });
-        const result = await registry.execute('search_code', { query: 'hello', path: 'src/core' }, controller.signal);
+        const result = await registry.execute('search_code', { query: 'hello', path: 'src/core' }, { signal: controller.signal });
         expect(runRipgrep).toHaveBeenCalledExactlyOnceWith(
             buildRipgrepArgs(searchCodeParameters.parse({ query: 'hello', path: 'src/core' }), join(workspace.root, 'src/core')),
             { signal: controller.signal }
@@ -143,7 +143,7 @@ describe('searchCodeTool composition', () => {
         const controller = new AbortController();
         const reason = { code: 'cancelled' };
         controller.abort(reason);
-        await expect(searchCodeTool.execute({ query: 'x' }, controller.signal)).rejects.toBe(reason);
+        await expect(searchCodeTool.execute({ query: 'x' }, { signal: controller.signal })).rejects.toBe(reason);
         expect(runRipgrep).not.toHaveBeenCalled();
     });
     it('checks cancellation after process success, before parsing', async () => {
@@ -153,6 +153,6 @@ describe('searchCodeTool composition', () => {
             controller.abort(reason);
             return { stdout: '{invalid json}', stderr: '', exitCode: 0 };
         });
-        await expect(searchCodeTool.execute({ query: 'x' }, controller.signal)).rejects.toBe(reason);
+        await expect(searchCodeTool.execute({ query: 'x' }, { signal: controller.signal })).rejects.toBe(reason);
     });
 });

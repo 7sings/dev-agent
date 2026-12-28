@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     calculateFingerprint,
+    toExecutionApproval,
     createPendingApproval,
     validateApprovalResponse,
     type ApprovalDecision,
@@ -26,6 +27,18 @@ function snapshot(toolCallId: string, fileName = 'hello.ts') {
     } as const;
     return { ...data, fingerprint: calculateFingerprint(data) };
 }
+
+it('only projects the approved edit path and original hash into tool execution', () => {
+    const absolutePath = '/project/demo.ts';
+    const contentHash = 'a'.repeat(64);
+    const approved = {
+        ...snapshot('edit'), toolName: 'edit_file' as const,
+        snapshot: { absolutePath, contentHash, diff: 'display only' },
+    };
+    const execution = toExecutionApproval(approved);
+    expect(execution).toStrictEqual({ toolName: 'edit_file', snapshot: { absolutePath, contentHash } });
+    expect(execution.snapshot).not.toBe(approved.snapshot);
+});
 
 describe('calculateFingerprint', () => {
     const base = snapshot('call_1');

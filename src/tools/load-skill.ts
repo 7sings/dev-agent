@@ -22,7 +22,7 @@ export function createLoadSkillTool(
         permission: 'allow',
 
 
-        async execute(args, signal) {
+        async execute(args, { signal } = {}) {
             signal?.throwIfAborted();
 
             const instructions = await skills.load(

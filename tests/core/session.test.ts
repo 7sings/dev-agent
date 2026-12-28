@@ -101,7 +101,7 @@ describe('ChatSession.sendWithTools', () => {
         expect(execute).toHaveBeenCalledWith(
             'get_current_time',
             { timezone: 'Asia/Shanghai' },
-            expect.any(AbortSignal)
+            expect.objectContaining({ signal: expect.any(AbortSignal) })
         );
 
         const history = session.getHistory();

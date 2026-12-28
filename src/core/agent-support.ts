@@ -1,4 +1,5 @@
 
+import type { ToolExecutionApproval } from '../tools/types.js';
 import type {
     AgentOptions,
     ToolExecutionResult,
@@ -238,7 +239,7 @@ export async function executeToolCall(
         timeoutMs: number;
         signal?: AbortSignal;
         activeNames?: ReadonlySet<string>;
-
+        approval?: ToolExecutionApproval;
     },
 ): Promise<ToolMessage> {
     const {
@@ -278,21 +279,13 @@ export async function executeToolCall(
         // 解析 JSON 参数，声明为 unknown
         const args: unknown = JSON.parse(rawArgs);
 
-        // 使用 withTimeout 包装 registry.execute
-        //
-        // withTimeout 的任务函数接收 internalSignal
-        //
-        // 调用：
-        // registry.execute(name, args, internalSignal)
-        //
-        // withTimeout 配置：
-        // timeoutMs
-        // signal: externalSignal
-        const rawResult = await withTimeout(internalSignal => registry.execute(name, args, internalSignal), {
-            timeoutMs,
-            signal: externalSignal
-        })
-
+        const rawResult = await withTimeout(
+            internalSignal => registry.execute(name, args, {
+                signal: internalSignal,
+                approval: config.approval,
+            }),
+            { timeoutMs, signal: externalSignal },
+        );
 
         // 检查 externalSignal
         externalSignal?.throwIfAborted();

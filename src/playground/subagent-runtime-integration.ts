@@ -142,7 +142,7 @@ const searchTool = defineTool({
         query: z.string().min(1),
     }),
 
-    async execute(args, signal) {
+    async execute(args, { signal } = {}) {
         signal?.throwIfAborted();
 
         searchExecutions++;

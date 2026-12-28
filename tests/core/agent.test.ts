@@ -128,7 +128,7 @@ describe('GraphAgentRuntime', () => {
             expect(execute).toHaveBeenCalledWith(
                 'get_current_time',
                 { timezone: 'Asia/Shanghai' },
-                expect.any(AbortSignal)
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
             );
 
             expect(result.messages).toEqual([
@@ -180,14 +180,14 @@ describe('GraphAgentRuntime', () => {
                 1,
                 'get_current_time',
                 { timezone: 'Asia/Shanghai' },
-                expect.any(AbortSignal)
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
             );
 
             expect(execute).toHaveBeenNthCalledWith(
                 2,
                 'get_current_time',
                 { timezone: 'Asia/Tokyo' },
-                expect.any(AbortSignal)
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
             );
 
             expect(result.messages.map(msg => msg.role))
@@ -692,14 +692,14 @@ describe('GraphAgentRuntime', () => {
                 1,
                 'get_current_time',
                 { timezone: 'Shenzhen' },
-                expect.any(AbortSignal)
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
             );
 
             expect(execute).toHaveBeenNthCalledWith(
                 2,
                 'get_current_time',
                 { timezone: 'Asia/Shanghai' },
-                expect.any(AbortSignal)
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
             );
 
             // 验证第二轮模型请求确实收到了错误信息

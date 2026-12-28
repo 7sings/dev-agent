@@ -71,7 +71,7 @@ describe('create_file tool', () => {
         const controller = new AbortController();
         const reason = new Error('cancelled');
         controller.abort(reason);
-        await expect(tool.execute({ fileName: 'cancelled.txt', content: 'x' }, controller.signal)).rejects.toBe(reason);
+        await expect(tool.execute({ fileName: 'cancelled.txt', content: 'x' }, { signal: controller.signal })).rejects.toBe(reason);
         await expect(readFile(path.join(artifacts, 'cancelled.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
 });

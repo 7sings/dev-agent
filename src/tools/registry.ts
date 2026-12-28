@@ -1,4 +1,4 @@
-import type { Tool } from './types.js';
+import type { Tool, ToolExecutionContext } from './types.js';
 import type {
     ChatCompletionTool,
 } from 'openai/resources/chat/completions';
@@ -48,9 +48,9 @@ export class ToolRegistry {
     async execute(
         name: string,
         args: unknown,
-        signal?: AbortSignal
+        context?: ToolExecutionContext
     ): Promise<unknown> {
-        signal?.throwIfAborted();
+        context?.signal?.throwIfAborted();
         // 查找工具
         const tool = this.tools.get(name);
         // 处理工具不存在的情况
@@ -58,7 +58,10 @@ export class ToolRegistry {
             throw new Error(`Tool with name "${name}" is not registered.`);
         }
         // 执行工具并返回结果
-        return tool.execute(args, signal);
+        if (context?.approval && context.approval.toolName !== name) {
+            throw new Error('Approval does not match the requested tool.');
+        }
+        return tool.execute(args, context);
     }
 
     getTools(): Tool[] {

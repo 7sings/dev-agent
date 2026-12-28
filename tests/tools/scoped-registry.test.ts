@@ -1,3 +1,4 @@
+import type { ToolExecutionContext } from '../../src/tools/types.js';
 
 import { describe, it, expect, vi } from 'vitest';
 import { z } from 'zod';
@@ -12,7 +13,7 @@ function createMockTool(name: string) {
     const execute = vi.fn(
         async (
             args: { value: string },
-            _signal?: AbortSignal,
+            _context?: ToolExecutionContext,
         ) => ({
             name,
             value: args.value,
@@ -273,12 +274,12 @@ describe('createScopedRegistry', () => {
         await child.execute(
             'read_file',
             { value: 'test' },
-            controller.signal
+            { signal: controller.signal }
         );
 
         expect(readFile.execute).toHaveBeenCalledWith(
             { value: 'test' },
-            controller.signal
+            { signal: controller.signal }
         );
     });
 
@@ -298,7 +299,7 @@ describe('createScopedRegistry', () => {
             child.execute(
                 'read_file',
                 { value: 'test' },
-                controller.signal
+                { signal: controller.signal }
             )
         ).rejects.toBe(reason);
 

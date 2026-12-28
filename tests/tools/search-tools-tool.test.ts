@@ -247,7 +247,7 @@ describe('createSearchToolsTool', () => {
             await expect(
                 tool.execute(
                     { query: 'browser' },
-                    controller.signal
+                    { signal: controller.signal }
                 )
             ).rejects.toBe(reason);
         });
@@ -258,7 +258,7 @@ describe('createSearchToolsTool', () => {
             await expect(
                 tool.execute(
                     { query: 'browser' },
-                    controller.signal
+                    { signal: controller.signal }
                 )
             ).resolves.toMatchObject({
                 tools: expect.any(Array),

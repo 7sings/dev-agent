@@ -77,7 +77,7 @@ export function createSearchToolsTool(
         permission: 'allow',
 
 
-        async execute(args, signal) {
+        async execute(args, { signal } = {}) {
             const { query, limit } = args;
             // 检查取消信号
             signal?.throwIfAborted();

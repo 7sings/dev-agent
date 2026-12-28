@@ -185,7 +185,7 @@ export function createSearchCodeTool(workspace?: Workspace) {
             : searchCodeParameters,
         permission: 'allow',
 
-        async execute(args, signal): Promise<SearchCodeResult> {
+        async execute(args, { signal } = {}): Promise<SearchCodeResult> {
             signal?.throwIfAborted();
             const safePath = await resolveSourcePath(args.path, workspace);
             signal?.throwIfAborted();

@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -88,6 +88,11 @@ describe('GraphAgentRuntime approval and resume', () => {
         expect(out.taskId).toBe(first.taskId);
         expect(reads).toHaveBeenCalledTimes(1);
         expect(writes).toHaveBeenCalledTimes(1);
+        expect(reads.mock.calls[0]?.[1]?.approval).toBeUndefined();
+        expect(writes.mock.calls[0]?.[1]?.approval).toStrictEqual({
+            toolName: 'create_file',
+            snapshot: { absolutePath: join(await realpath(root), 'a.ts') },
+        });
         expect(await readdir(root)).toEqual(['a.ts']);
         expect(await readFile(join(root, 'a.ts'), 'utf8')).toBe('a');
         const tools = out.result.messages.filter(m => m.role === 'tool');

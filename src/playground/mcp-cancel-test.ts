@@ -85,7 +85,7 @@ async function main() {
             const result = await registry.execute(
                 'mcp_cancel_get_status',
                 {},
-                AbortSignal.timeout(1000),
+                { signal: AbortSignal.timeout(1000) },
             );
 
             const content = contentSchema.parse(result);
@@ -120,7 +120,7 @@ async function main() {
                 registry.execute(
                     'mcp_cancel_slow_task',
                     {},
-                    controller.signal,
+                    { signal: controller.signal },
                 ),
                 error => error === reason,
             );
@@ -143,7 +143,7 @@ async function main() {
             const outcome = registry.execute(
                 'mcp_cancel_slow_task',
                 {},
-                controller.signal,
+                { signal: controller.signal },
             ).then(
                 value => ({ ok: true as const, value }),
                 error => ({ ok: false as const, error }),
@@ -220,7 +220,7 @@ async function main() {
                 registry.execute(
                     'mcp_cancel_slow_task',
                     {},
-                    signal,
+                    { signal },
                 ),
                 error => error === signal.reason,
             );

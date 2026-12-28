@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import canonicalize from 'canonicalize';
 import { z } from 'zod';
+import type { ToolExecutionApproval } from '../tools/types.js';
 import { hasApprovalAdapter, type ApprovalAdapterRegistry } from "./approval-adapter";
 
 const approvalDecisionSchema = z.discriminatedUnion('decision', [
@@ -82,6 +83,18 @@ export const approvalRequestSchema = z.strictObject({
 export type UnsignedApproval = z.infer<typeof unsignedApprovalSchema>;
 
 export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
+
+/** 仅投影执行所需的字段，审批展示数据留在宿主。 */
+export function toExecutionApproval(approval: PendingApproval): ToolExecutionApproval {
+    const { toolName, snapshot } = approval;
+    const { absolutePath } = snapshot;
+    switch (toolName) {
+        case 'create_file':
+            return { toolName, snapshot: { absolutePath } };
+        case 'edit_file':
+            return { toolName, snapshot: { absolutePath, contentHash: snapshot.contentHash } };
+    }
+}
 
 export type ApprovableToolName = PendingApproval['toolName'];
 
