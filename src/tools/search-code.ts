@@ -87,7 +87,9 @@ export function buildRipgrepArgs(
 
 
     // 根据 ignoreCase 添加对应参数
-    ignoreCase && fixedArgs.push('--ignore-case');
+    if (ignoreCase) {
+        fixedArgs.push('--ignore-case');
+    }
 
 
     // 排除项放在类型白名单之后，避免被后面的包含规则覆盖。

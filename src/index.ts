@@ -178,21 +178,22 @@ try {
             session.clear();
             stdout.write('会话已清空。\n');
             continue;
-          case '/history':
+          case '/history': {
             const history = session.getHistory();
             stdout.write('会话历史：\n');
             history.forEach((msg, index) => {
               stdout.write(`${index + 1}. [${msg.role}] ${msg.content}\n`);
             });
             continue;
-          case '/skills':
+          }
+          case '/skills': {
             const skillList = skills.list();
             stdout.write(`Available Skills (${skillList.length}):\n`);
             for (const skill of skillList) {
               stdout.write(`- ${skill.name}: ${skill.description}\n`)
             }
             continue;
-
+          }
           case '/skills refresh': {
             try {
               await skills.refresh();
@@ -218,9 +219,10 @@ try {
             }
 
             continue;
-          } case '':
+          }
+          case '':
             continue;
-          default:
+          default: {
             let hasPrintedText = false;
             let lineOpen = false;
 
@@ -276,6 +278,7 @@ try {
             } finally {
               currentController = undefined;
             }
+          }
         }
       }
     } catch (error) {

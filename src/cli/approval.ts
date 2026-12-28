@@ -13,8 +13,8 @@ import { createFileParamsSchema } from "../tools/create-file";
 import type { Interface } from 'node:readline/promises';
 import type { ApprovalDecision } from '../core/approval';
 import { stdout } from "node:process";
-// eslint-disable-next-line no-control-regex
 const UNSAFE_TERMINAL_CHAR_RE =
+    // eslint-disable-next-line no-control-regex -- 审批预览需要识别并转义终端控制字符。
     /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 
 export function escapeTerminalText(text: string): string {

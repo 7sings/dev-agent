@@ -204,7 +204,6 @@ export class ContextManager {
         // 计算 System Messages 的 Token 成本
         const systemMessageTokens = this.estimator.estimateMessages(systemMessages);
         let usedTokens = systemMessageTokens;
-        let lastTurnTokens = 0;
 
 
         // 获取最后一个 Turn（当前任务）
@@ -215,7 +214,7 @@ export class ContextManager {
         if (lastTurn) {
             const result = pruneToolResults(lastTurn.messages, this.options.maxToolOutputLength);
 
-            lastTurnTokens = this.estimator.estimateMessages(result.messages);
+            let lastTurnTokens = this.estimator.estimateMessages(result.messages);
             prunedCount = result.prunedCount;
             if (lastTurnTokens + systemMessageTokens > messageBudget) {
                 const result = pruneToolResults(lastTurn.messages, Math.min(

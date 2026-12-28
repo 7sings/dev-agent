@@ -19,7 +19,7 @@ export async function resolveSafeCreatePath(
         info = await lstat(root);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            throw new Error('artifactRoot does not exist');
+            throw new Error('artifactRoot does not exist', { cause: error });
         }
         throw error;
     }

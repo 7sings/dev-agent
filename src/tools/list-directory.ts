@@ -42,7 +42,7 @@ export function createListDirectoryTool(workspace?: Workspace) {
                 }));
             } catch (error) {
                 signal?.throwIfAborted();
-                throw new Error(`Failed to list directory: ${error instanceof Error ? error.message : String(error)}`);
+                throw new Error(`Failed to list directory: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
             }
         },
     });

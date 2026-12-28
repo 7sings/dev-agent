@@ -155,8 +155,6 @@ export function abortableSleep(
     signal?: AbortSignal
 ): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-        let timer: NodeJS.Timeout;
-
         // 检查 signal 是否已经 aborted
         // 如果已取消，拒绝 Promise 并直接返回
         if (signal?.aborted) {
@@ -189,7 +187,7 @@ export function abortableSleep(
         // 定时器正常触发时：
         //   调用 cleanup
         //   resolve()
-        timer = setTimeout(() => {
+        const timer = setTimeout(() => {
             cleanup();
             resolve();
         }, ms)

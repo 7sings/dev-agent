@@ -66,7 +66,7 @@ function executeTask(state: State) {
             }`,
         ],
     };
-    let goto: NextNode = 'executeTask';
+    let goto: NextNode;
 
     // 根据本次执行结果和剩余预算
     // 决定下一步执行哪个节点
