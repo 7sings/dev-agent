@@ -35,7 +35,8 @@ import type { PluginInfo } from './plugins/manifest';
 
 import type { AgentEventHandler } from './core/agent-events';
 import { createWorkspaceToolOptions, resolveFileToolOptions } from './cli/workspace.js';
-import { askApprovals, escapeTerminalField } from './cli/approval';
+import { createAssistantRenderer, formatReadHistory } from './cli/assistant-renderer.js';
+import { askApprovals, escapeTerminalField, escapeTerminalText } from './cli/approval';
 
 // 工具访问用户指定的工作区，宿主配置始终从 Agent 自己的目录加载。
 const agentRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -184,9 +185,21 @@ try {
           case '/history': {
             const history = session.getHistory();
             stdout.write('会话历史：\n');
-            history.forEach((msg, index) => {
-              stdout.write(`${index + 1}. [${msg.role}] ${msg.content}\n`);
-            });
+            const renderer = await createAssistantRenderer();
+            const reads = new Set<string>();
+            for (const [index, msg] of history.entries()) {
+              let content = escapeTerminalText(String(msg.content));
+              if (msg.role === 'assistant') {
+                reads.clear();
+                for (const call of msg.tool_calls ?? []) {
+                  if (call.type === 'function' && call.function.name === 'read_file') reads.add(call.id);
+                }
+                if (typeof msg.content === 'string') content = renderer.write(msg.content) + renderer.end();
+              } else if (msg.role === 'tool' && reads.has(msg.tool_call_id) && typeof msg.content === 'string') {
+                content = await formatReadHistory(msg.content);
+              }
+              stdout.write(`${index + 1}. [${msg.role}] ${content}\n`);
+            }
             continue;
           }
           case '/skills': {
@@ -226,6 +239,8 @@ try {
           case '':
             continue;
           default: {
+            currentController = new AbortController();
+            const renderer = await createAssistantRenderer();
             let hasPrintedText = false;
             let lineOpen = false;
 
@@ -243,20 +258,19 @@ try {
                     lineOpen = true;
                   }
 
-                  stdout.write(event.delta);
+                  stdout.write(renderer.write(event.delta));
                   break;
 
                 case 'model_end':
                   if (lineOpen) {
-                    stdout.write('\n');
+                    stdout.write(renderer.end() + '\n');
                     lineOpen = false;
                   }
                   break;
               }
             };
             try {
-              currentController = new AbortController();
-
+              currentController.signal.throwIfAborted();
               const res = await session.sendWithTools(input, {
                 signal: currentController.signal,
                 llmTimeoutMs: 180_000,
@@ -265,9 +279,10 @@ try {
                 onApproval: (request, signal) => askApprovals(request, rl, signal),
               });
               if (!hasPrintedText) {
-                stdout.write(`助手: ${res}\n`);
+                stdout.write(`助手: ${renderer.write(res) + renderer.end()}\n`);
               }
             } catch (error) {
+              if (lineOpen) stdout.write(renderer.end() + '\n');
               if (currentController?.signal.aborted) {
                 console.log('[Agent] Task cancelled');
               } else {

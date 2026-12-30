@@ -3,7 +3,7 @@ import { createFileParamsSchema } from "../tools/create-file";
 import type { Interface } from 'node:readline/promises';
 import type { ApprovalDecision } from '../core/approval';
 import { stdout } from "node:process";
-import { escapeTerminalField, escapeTerminalText } from './terminal-text.js';
+import { escapeTerminalField, escapeTerminalText, terminalDisplay, type Terminal } from './terminal-text.js';
 export { escapeTerminalField, escapeTerminalText } from './terminal-text.js';
 
 const MAX_PREVIEW_LINES = 20;
@@ -59,30 +59,31 @@ export function formatApproval(
 export async function formatTerminalApproval(
     approval: PendingApproval,
     mode: 'preview' | 'full',
-    terminal: Pick<NodeJS.WriteStream, 'isTTY' | 'columns' | 'getColorDepth'> = stdout,
+    terminal: Terminal = stdout,
 ): Promise<string> {
-    if (approval.toolName === 'edit_file' && terminal.isTTY &&
-        process.env.NO_COLOR === undefined && process.env.TERM !== 'dumb') {
-        try {
-            const { renderDiff } = await import('./diff-renderer.js');
-            const { absolutePath, diff, mode: permissions } = approval.snapshot;
-            const background = process.env.COLORFGBG?.split(';').at(-1);
-            const output = await renderDiff(diff, absolutePath, mode, {
-                columns: Math.min(terminal.columns || 80, 512),
-                depth: terminal.getColorDepth(),
-                light: background === '15' || background === '7',
-            });
-            if (output) {
-                return [
-                    'Tool: edit_file',
-                    `Path: ${escapeTerminalField(absolutePath)}`,
-                    `Mode: 0o${permissions.toString(8).padStart(3, '0')}`,
-                    '', output, '',
-                ].join('\n');
-            }
-        } catch {
-            // Never block approval or hide the original diff if rich rendering fails.
+    try {
+        const display = terminalDisplay(terminal);
+        if (!display || display.columns < 24) return formatApproval(approval, mode);
+        const { renderDiff, renderSource } = await import('./diff-renderer.js');
+        const { absolutePath } = approval.snapshot;
+        const header = [`Tool: ${escapeTerminalField(approval.toolName)}`, `Path: ${escapeTerminalField(absolutePath)}`];
+        if (approval.toolName === 'create_file') {
+            const { content } = createFileParamsSchema.parse(JSON.parse(approval.canonicalArgs));
+            const count = content ? content.split('\n').length - Number(content.endsWith('\n')) : 0;
+            return [
+                ...header, `Size: ${Buffer.byteLength(content)} bytes`, '',
+                `Content  \x1b[32m+${count}\x1b[0m`,
+                content ? await renderSource(content, absolutePath, mode, display) : '  (空文件)',
+                content && !content.endsWith('\n') ? '  (文件末尾无换行)' : '',
+            ].join('\n');
         }
+        const { diff, mode: permissions } = approval.snapshot;
+        const output = await renderDiff(diff, absolutePath, mode, display);
+        if (output) {
+            return [...header, `Mode: 0o${permissions.toString(8).padStart(3, '0')}`, '', output, ''].join('\n');
+        }
+    } catch {
+        // Always retain the escaped plain preview if rich rendering fails.
     }
     return formatApproval(approval, mode);
 }

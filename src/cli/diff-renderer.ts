@@ -1,3 +1,4 @@
+import { foreground } from './terminal-text.js';
 import stringWidth from 'string-width';
 import { parseDiff, type DiffRow } from './diff-parser.js';
 import { highlightHunk, type Span } from './syntax-highlighter.js';
@@ -12,14 +13,6 @@ export interface DiffDisplay {
 const reset = '\x1b[0m';
 const indent = '  ';
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-
-function foreground(hex: string, depth: number) {
-    if (!/^#[a-f0-9]{6}$/i.test(hex)) return '';
-    const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-    if (depth >= 24) return '\x1b[38;2;' + rgb.join(';') + 'm';
-    const cube = rgb.reduce((acc, n) => acc * 6 + Math.round(n / 51), 0);
-    return '\x1b[38;5;' + (16 + cube) + 'm';
-}
 
 function background(kind: DiffRow['kind'], { depth, light }: DiffDisplay) {
     if (kind !== 'add' && kind !== 'remove') return '';
@@ -80,6 +73,26 @@ export async function renderDiff(
 ): Promise<string | undefined> {
     if (display.depth < 4 || display.columns < 24 || diff.length > 256 * 1024) return;
     const { hunks, added, removed } = parseDiff(diff);
+    const summary = '\x1b[1mDiff' + reset + '  \x1b[32m+' + added + reset + '  \x1b[31m-' + removed + reset;
+    return [summary, await renderRows(hunks, path, mode, display)].join('\n');
+}
+
+export async function renderSource(
+    content: string, path: string, mode: 'preview' | 'full', display: DiffDisplay, startLine?: number,
+) {
+    const lines = content.split('\n');
+    if (content.endsWith('\n')) lines.pop();
+    const rows = lines.map((text, i): DiffRow => ({
+        kind: startLine === undefined ? 'add' : 'context',
+        newLine: (startLine ?? 1) + i,
+        content: text,
+    }));
+    return renderRows([rows], path, mode, display, 'Content');
+}
+
+async function renderRows(
+    hunks: DiffRow[][], path: string, mode: 'preview' | 'full', display: DiffDisplay, label = 'Diff',
+) {
     let digits = 1;
     for (const rows of hunks) {
         for (const row of rows) {
@@ -111,7 +124,6 @@ export async function renderDiff(
             }
         }
     }
-    const summary = '\x1b[1mDiff' + reset + '  \x1b[32m+' + added + reset + '  \x1b[31m-' + removed + reset;
-    if (truncated) lines.push('  … 输入 v 查看完整 Diff');
-    return [summary, ...lines].join('\n');
+    if (truncated) lines.push(`  … 输入 v 查看完整 ${label}`);
+    return lines.join('\n');
 }

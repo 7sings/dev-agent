@@ -27,3 +27,25 @@ export function escapeTerminalField(text: string): string {
         .replaceAll('\n', '\\n')
         .replaceAll('\t', '\\t');
 }
+
+export type Terminal = Pick<NodeJS.WriteStream, 'isTTY' | 'columns' | 'getColorDepth'>;
+
+export function terminalDisplay(terminal: Terminal = process.stdout) {
+    if (!terminal.isTTY || process.env.NO_COLOR !== undefined || process.env.TERM === 'dumb') return;
+    const depth = terminal.getColorDepth();
+    if (depth < 4) return;
+    const background = process.env.COLORFGBG?.split(';').at(-1);
+    return {
+        columns: Math.min(terminal.columns || 80, 512),
+        depth,
+        light: background === '15' || background === '7',
+    };
+}
+
+export function foreground(hex: string, depth: number) {
+    if (!/^#[a-f0-9]{6}$/i.test(hex)) return '';
+    const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    if (depth >= 24) return '\x1b[38;2;' + rgb.join(';') + 'm';
+    const cube = rgb.reduce((acc, n) => acc * 6 + Math.round(n / 51), 0);
+    return '\x1b[38;5;' + (16 + cube) + 'm';
+}

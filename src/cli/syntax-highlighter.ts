@@ -1,9 +1,10 @@
 import { extname } from 'node:path';
 import type { DiffRow } from './diff-parser.js';
 
-const languages = {
+export const languages = {
     '.ts': 'typescript', '.tsx': 'tsx', '.js': 'javascript', '.jsx': 'jsx',
-    '.json': 'json', '.md': 'markdown',
+    '.json': 'json', '.md': 'markdown', '.py': 'python', '.sh': 'shellscript',
+    '.html': 'html', '.css': 'css', '.yaml': 'yaml', '.yml': 'yaml', '.sql': 'sql',
 } as const;
 
 export interface Span {
