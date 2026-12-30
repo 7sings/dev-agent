@@ -1,4 +1,4 @@
-import { lstat, realpath } from "node:fs/promises";
+import { lstat, mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 
 export function isPathInside(
@@ -35,4 +35,14 @@ export async function assertSafeDirectory(
     if (actualPath !== normalizedPath) {
         throw new Error(`the dir path has changed!`);
     }
+}
+
+/** 父目录须已校验。并发创建时也要检查实际存在的对象。 */
+export async function ensureSafeDirectory(directory: string): Promise<void> {
+    try {
+        await mkdir(directory, { mode: 0o700 });
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    await assertSafeDirectory(directory);
 }

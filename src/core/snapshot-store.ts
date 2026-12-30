@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import path, { dirname, isAbsolute } from 'node:path';
 import { atomicCreateFile } from '../utils/atomic-create-file';
-import { assertSafeDirectory, isPathInside } from '../utils/path-utils';
-import { mkdir, lstat, realpath, readFile } from 'node:fs/promises';
+import { assertSafeDirectory, ensureSafeDirectory, isPathInside } from '../utils/path-utils';
+import { lstat, readFile } from 'node:fs/promises';
 
 export interface SnapshotStore {
     save(content: Buffer): Promise<string>;
@@ -16,29 +16,30 @@ export class FileSnapshotStore implements SnapshotStore {
     private constructor(
         private readonly root: string,
     ) { }
-    /**
-     *  1. 拒绝空路径、NUL 字符和相对路径。
-        2. 自动创建不存在的存储目录。
-        3. 拒绝根目录本身是符号链接。
-        4. 拒绝普通文件作为根目录。
-        5. 使用 realpath 规范化。
-        6. 使用规范化后的路径构造实例。
-     * @param root 
-     */
     static async create(root: string): Promise<FileSnapshotStore> {
         if (!root || root.includes('\0') || !isAbsolute(root)) {
             throw new Error(`root: ${root} is invalid!`);
         }
         const normalizedRoot = path.resolve(root);
-        await mkdir(normalizedRoot, {
-            recursive: true,
-            mode: 0o700,
-        });
-        await assertSafeDirectory(normalizedRoot);
-
-
-        const actualPath = await realpath(normalizedRoot);
-        return new FileSnapshotStore(actualPath);
+        // 先找到已存在的规范父目录，再逐层创建，避免递归 mkdir 跟随中间软链接。
+        const missing = [normalizedRoot];
+        let parent = dirname(normalizedRoot);
+        for (;;) {
+            try {
+                await assertSafeDirectory(parent);
+                break;
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === dirname(parent)) {
+                    throw error;
+                }
+                missing.push(parent);
+                parent = dirname(parent);
+            }
+        }
+        for (const directory of missing.reverse()) {
+            await ensureSafeDirectory(directory);
+        }
+        return new FileSnapshotStore(normalizedRoot);
     }
 
     private calculateHash(content: Buffer): string {
@@ -87,15 +88,7 @@ export class FileSnapshotStore implements SnapshotStore {
 
         await assertSafeDirectory(this.root);
 
-        try {
-            await mkdir(chunkDir, { mode: 0o700 });
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-                throw error;
-            }
-        }
-
-        await assertSafeDirectory(chunkDir);
+        await ensureSafeDirectory(chunkDir);
 
         try {
             await atomicCreateFile(targetPath, copyBytes, { mode: 0o600 });

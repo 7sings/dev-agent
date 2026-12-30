@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, write
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { resolveFileToolOptions } from '../../src/cli/workspace.js';
+import { createWorkspaceToolOptions, resolveFileToolOptions } from '../../src/cli/workspace.js';
 import { createWorkspace } from '../../src/core/workspace.js';
 import { createPendingApproval } from '../../src/core/approval.js';
 import { guardApprovedTool } from '../../src/core/tool-guard.js';
@@ -28,12 +28,12 @@ describe('CLI workspace', () => {
     it('defaults to cwd with no create capability', async () => {
         const options = await resolveFileToolOptions([]);
         expect(options.workspace.root).toBe(await realpath(process.cwd()));
-        expect(createBuiltinRegistry(options).registry.get('create_file')).toBeUndefined();
+        expect(createBuiltinRegistry(await createWorkspaceToolOptions(options)).registry.get('create_file')).toBeUndefined();
     });
 
     it('opts into creation in the current workspace without a temporary output directory', async () => {
         const options = await resolveFileToolOptions(['--allow-create-file']);
-        expect(createBuiltinRegistry(options).artifactRoot).toBe(await realpath(process.cwd()));
+        expect(createBuiltinRegistry(await createWorkspaceToolOptions(options)).artifactRoot).toBe(await realpath(process.cwd()));
     });
 
     it.each([['--workspace'], ['--workspace='], ['--workspace=.', '--workspace=.'], ['--wrong']])(
@@ -45,8 +45,8 @@ describe('CLI workspace', () => {
     it('binds independent roots without changing process.cwd()', async () => {
         const cwd = process.cwd();
         await writeFile(join(base, 'README.md'), 'other marker');
-        const a = createBuiltinRegistry(await resolveFileToolOptions(['--workspace', relative(cwd, root)]));
-        const b = createBuiltinRegistry(await resolveFileToolOptions(['--workspace=' + base]));
+        const a = createBuiltinRegistry(await createWorkspaceToolOptions(await resolveFileToolOptions(['--workspace', relative(cwd, root)])));
+        const b = createBuiltinRegistry(await createWorkspaceToolOptions(await resolveFileToolOptions(['--workspace=' + base])));
         const read = { path: 'README.md' };
         const [first, second] = await Promise.all([
             a.registry.execute('read_file', read), b.registry.execute('read_file', read),
@@ -94,7 +94,7 @@ describe('workspace create_file', () => {
 
     it('approves and reads back the same nested path, without overwriting', async () => {
         const options = await resolveFileToolOptions(['--allow-create-file', '--workspace', root]);
-        const { registry, artifactRoot } = createBuiltinRegistry(options);
+        const { registry, artifactRoot } = createBuiltinRegistry(await createWorkspaceToolOptions(options));
         const tool = registry.get('create_file');
         if (!tool || !artifactRoot) throw new Error('Missing create tool');
         expect(tool.permission).toBe('ask');
@@ -139,7 +139,7 @@ describe('workspace create_file', () => {
     });
 
     it('rejects a changed parent at approval recheck and execution', async () => {
-        const { registry } = createBuiltinRegistry({ workspace: await createWorkspace(root), allowCreateFile: true });
+        const { registry } = createBuiltinRegistry({ workspace: await createWorkspace(root), mode: 'create' });
         const tool = registry.get('create_file');
         if (!tool) throw new Error('Missing create tool');
         const approvalAdapters = createApprovalAdapterRegistry({ root });

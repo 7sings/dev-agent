@@ -345,7 +345,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             policyContext: {
                 deniedTools: new Set<string>(),
                 approvableTools: new Set(Object.keys(approvalAdapters ?? {})),
-                approvalRequiredTools: new Set(['create_file']),
+                approvalRequiredTools: new Set(['create_file', 'edit_file']),
             },
             artifactRoot,
             taskId,

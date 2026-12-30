@@ -34,19 +34,15 @@ export function formatApproval(
     approval: PendingApproval,
     mode: 'preview' | 'full' = 'preview',
 ): string {
-    // 1. 使用 JSON.parse 解析 canonicalArgs
-    const { canonicalArgs } = approval;
-    const args: unknown = JSON.parse(canonicalArgs);
-    // 2. 使用 createFileParamsSchema 校验参数
-    const { content } = createFileParamsSchema.parse(args);
-    // 3. 计算原始内容的 UTF-8 字节数
+    const editing = approval.toolName === 'edit_file';
+    const label = editing ? 'Diff' : 'Content';
+    const content = editing
+        ? approval.snapshot.diff
+        : createFileParamsSchema.parse(JSON.parse(approval.canonicalArgs)).content;
     const size = Buffer.byteLength(content, 'utf-8');
-    // 4. 按换行符拆分内容
     let lines = content.split('\n');
     const totalLines = lines.length;
     let truncated = false;
-    // 5. preview 模式下限制行数
-    // 6. preview 模式下限制每行码点数
 
     if (mode === 'preview') {
         lines = lines.slice(0, MAX_PREVIEW_LINES);
@@ -65,20 +61,19 @@ export function formatApproval(
         });
     }
 
-    // 7. 对工具名称、绝对路径和展示内容进行安全转义
     lines = lines.map(line => escapeTerminalText(line));
 
-    // 8. 拼接格式化字符串并返回
     return [
         `Tool: ${escapeTerminalField(approval.toolName)}`,
         `Path: ${escapeTerminalField(approval.snapshot.absolutePath)}`,
-        `Size: ${size} bytes`,
+        ...(editing ? [`Mode: 0o${approval.snapshot.mode.toString(8).padStart(3, '0')}`] : []),
+        `${editing ? 'Diff size' : 'Size'}: ${size} bytes`,
         `Lines: ${totalLines}`,
         '',
-        '──────── Content ────────',
+        `──────── ${label} ────────`,
         lines.join('\n'),
         '─────────────────────────',
-        truncated ? '[Content truncated. Use v to view full content.]' : '',
+        truncated ? `[${label} truncated. Use v to view full ${label.toLowerCase()}.]` : '',
     ].join('\n');
 }
 

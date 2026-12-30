@@ -531,6 +531,9 @@ npm run dev -- --workspace /path/to/project
 
 # 在指定项目中逐项审批创建文件
 npm run dev -- --workspace /path/to/project --allow-create-file
+
+# 在指定项目中逐项审批创建和编辑
+npm run dev -- --workspace /path/to/project --allow-write
 ```
 
 AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日志显示当前 Runtime。
@@ -539,7 +542,11 @@ AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日�
 
 **行为变更**：未传 `--workspace` 时，CLI 使用进程当前目录。单独运行 `npm run dev -- --allow-create-file` 会把获批文件写入当前项目，旧版的临时输出目录已取消。先核对启动时的 `[Workspace]` 绝对路径。使用 npm 脚本时进程通常位于 dev-agent 包根目录，操作其他项目请显式传入路径。
 
-`--workspace` 接受已有目录的绝对或相对路径。内置工具共享该目录，未传 `--allow-create-file` 时不会注册创建工具。Agent 的环境文件、MCP、插件和内置 Skill 仍从宿主安装目录加载。第三方进程的权限独立管理。
+`--workspace` 接受已有目录的绝对或相对路径。内置工具共享该目录，默认只读。`--allow-create-file` 仅启用创建，`--allow-write` 同时启用创建和编辑。两个开关同时传入时按后者处理。Agent 的环境文件、MCP、插件和内置 Skill 仍从宿主安装目录加载。第三方进程的权限独立管理。
+
+编辑已有文件时，终端会显示路径、权限和 Diff 预览。输入 `v` 查看完整 Diff。审批后如果检测到路径、内容或权限变化，本次编辑会中止。最终检查和文件替换之间仍有短暂的竞态窗口。
+
+写入模式会在 `~/.dev-agent/workspaces/<workspaceId>/snapshots/` 保存编辑前的原始字节。workspaceId 取工作区规范绝对路径的 SHA-256，移动项目后会使用新的目录。快照可能包含敏感信息，目前没有自动清理或 CLI 回滚命令。
 
 例如，输入“请创建 add.ts 和 subtract.ts，分别实现加法和减法”。模型请求创建文件时，终端显示工具名、绝对路径、UTF-8 字节数和内容预览。预览最多显示 20 行，每行最多 200 个 Unicode 码点。
 
