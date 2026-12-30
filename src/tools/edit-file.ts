@@ -6,7 +6,7 @@ import { isUtf8 } from 'buffer';
 import { createHash } from 'crypto';
 import type { SnapshotStore } from '../core/snapshot-store';
 import { defineTool } from './define-tool';
-import type { Tool } from './types';
+import type { ExecutionSnapshotMap, Tool } from './types';
 import { applyExactEdit } from '../utils/apply-exact-edit';
 import { atomicReplaceFile } from '../utils/atomic-replace-file';
 
@@ -90,6 +90,21 @@ export async function readEditableFile(
     }
 }
 
+export function assertEditableFileUnchanged(
+    file: EditableFile,
+    snapshot: ExecutionSnapshotMap['edit_file'],
+): void {
+    if (file.absolutePath !== snapshot.absolutePath) {
+        throw new Error('The target file path has changed.');
+    }
+    if (file.contentHash !== snapshot.contentHash) {
+        throw new Error('The target file content has changed.');
+    }
+    if (file.mode !== snapshot.mode) {
+        throw new Error('The target file permissions have changed.');
+    }
+}
+
 export function editFileTool(
     workspace: Workspace,
     snapshotStore: SnapshotStore,
@@ -102,57 +117,35 @@ export function editFileTool(
         permission: 'ask',
 
         async execute(args, { signal, approval } = {}) {
-            // 1. 检查取消信号
             signal?.throwIfAborted();
-            // 2. 检查审批上下文以及工具名称
             if (approval?.toolName !== 'edit_file') {
                 throw new Error('Missing edit_file approval.');
             }
             const { snapshot } = approval;
             const { fileName, oldString, newString } = args;
-            // 3. 安全读取原文件
             const file = await readEditableFile(workspace, fileName);
             signal?.throwIfAborted();
-            // 4. 校验 absolutePath 和 contentHash
-            if (file.absolutePath !== snapshot.absolutePath || file.contentHash !== snapshot.contentHash) {
-                throw new Error(`The file has been modified!`);
-            }
-            // 5. 执行精确替换
+            assertEditableFileUnchanged(file, snapshot);
+
             const newContent = applyExactEdit(file.content, oldString, newString);
-            // 6. 校验修改后的文件大小
             const bytesWritten = Buffer.byteLength(newContent);
             if (bytesWritten > MAX_EDIT_FILE_SIZE) {
                 throw new Error(`The edited file is over max edit size: ${MAX_EDIT_FILE_SIZE}`);
             }
             signal?.throwIfAborted();
 
-            // 7. 保存原始文件快照
             const snapshotId = await snapshotStore.save(file.rawContent);
             signal?.throwIfAborted();
 
-            // 8. 调用 atomicReplaceFile
             await atomicReplaceFile(file.absolutePath, newContent, {
                 mode: file.mode,
                 signal,
                 beforeCommit: async () => {
-                    // 重新安全读取文件
                     const latest = await readEditableFile(workspace, fileName);
                     signal?.throwIfAborted();
-                    // 校验 absolutePath
-                    if (latest.absolutePath !== snapshot.absolutePath) {
-                        throw new Error(`The file's absolute path has changed!`);
-                    }
-                    // 校验 contentHash
-                    if (latest.contentHash !== snapshot.contentHash) {
-                        throw new Error(`The file's content hash has changed!`);
-                    }
-                    // 校验 mode
-                    if (latest.mode !== file.mode) {
-                        throw new Error(`The file's mode has changed!`);
-                    }
+                    assertEditableFileUnchanged(latest, snapshot);
                 },
             });
-            // 9. 返回执行结果
             return {
                 snapshotId,
                 fileName,

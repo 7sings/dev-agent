@@ -48,6 +48,7 @@ const unsignedEditFileApprovalSchema =
         snapshot: z.strictObject({
             absolutePath: z.string().min(1),
             contentHash: sha256Schema,
+            mode: z.number().int().min(0).max(0o777),
             diff: z.string().min(1),
         }),
     });
@@ -93,7 +94,7 @@ export function toExecutionApproval(approval: PendingApproval): ToolExecutionApp
         case 'create_file':
             return { toolName, snapshot: { absolutePath } };
         case 'edit_file':
-            return { toolName, snapshot: { absolutePath, contentHash: snapshot.contentHash } };
+            return { toolName, snapshot: { absolutePath, contentHash: snapshot.contentHash, mode: snapshot.mode } };
     }
 }
 

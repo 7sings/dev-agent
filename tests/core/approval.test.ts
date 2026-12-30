@@ -28,15 +28,15 @@ function snapshot(toolCallId: string, fileName = 'hello.ts') {
     return { ...data, fingerprint: calculateFingerprint(data) };
 }
 
-it('only projects the approved edit path and original hash into tool execution', () => {
+it('only projects the approved edit path, original hash and permissions into tool execution', () => {
     const absolutePath = '/project/demo.ts';
     const contentHash = 'a'.repeat(64);
     const approved = {
         ...snapshot('edit'), toolName: 'edit_file' as const,
-        snapshot: { absolutePath, contentHash, diff: 'display only' },
+        snapshot: { absolutePath, contentHash, mode: 0o755, diff: 'display only' },
     };
     const execution = toExecutionApproval(approved);
-    expect(execution).toStrictEqual({ toolName: 'edit_file', snapshot: { absolutePath, contentHash } });
+    expect(execution).toStrictEqual({ toolName: 'edit_file', snapshot: { absolutePath, contentHash, mode: 0o755 } });
     expect(execution.snapshot).not.toBe(approved.snapshot);
 });
 
@@ -54,10 +54,13 @@ describe('calculateFingerprint', () => {
     it('binds the operation and the version of the file to the approval', () => {
         const edit = {
             ...base, toolName: 'edit_file' as const,
-            snapshot: { ...base.snapshot, contentHash: 'a'.repeat(64) },
+            snapshot: { ...base.snapshot, contentHash: 'a'.repeat(64), mode: 0o644, diff: 'change' },
         };
         const digest = calculateFingerprint(edit);
         expect(digest).not.toBe(base.fingerprint);
+        expect(calculateFingerprint({
+            ...edit, snapshot: { ...edit.snapshot, mode: 0o600 },
+        })).not.toBe(digest);
         expect(calculateFingerprint({
             ...edit, snapshot: { ...edit.snapshot, contentHash: 'b'.repeat(64) },
         })).not.toBe(digest);
@@ -94,20 +97,21 @@ describe('createPendingApproval', () => {
         expect(hasApprovalAdapter(registry, 'create_file')).toBe(true);
     });
 
-    it.each(['constructor', '__proto__', 'toString', 'edit_file'])('rejects unregistered tool %s', async name => {
+    it.each(['constructor', '__proto__', 'toString', 'unknown_tool'])('rejects unregistered tool %s', async name => {
         const registry = createApprovalAdapterRegistry({ root });
         expect(hasApprovalAdapter(registry, name)).toBe(false);
         await expect(createPendingApproval('id', name, args, registry)).rejects.toThrow(/approved/);
     });
 
     it('rejects transformations that change approved content on a second parse', async () => {
-        const { create_file } = createApprovalAdapterRegistry({ root });
+        const registry = createApprovalAdapterRegistry({ root });
         const parameters = z.strictObject({
             fileName: z.string(),
             content: z.string().transform(value => value + '\n'),
         });
         await expect(createPendingApproval('id', 'create_file', args, {
-            create_file: { ...create_file, parameters },
+            ...registry,
+            create_file: { ...registry.create_file, parameters },
         })).rejects.toThrow(/not idempotent/);
     });
 

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { editFileParamsSchema, MAX_EDIT_FILE_SIZE, readEditableFile } from "../../tools/edit-file";
+import { assertEditableFileUnchanged, editFileParamsSchema, MAX_EDIT_FILE_SIZE, readEditableFile } from "../../tools/edit-file";
 import { applyExactEdit } from "../../utils/apply-exact-edit";
 import { createEditDiff } from "../../utils/create-edit-diff";
 import type { ApprovalSnapshotMap } from "../approval";
@@ -28,7 +28,8 @@ export function createEditFileApprovalAdapter(
         return {
             absolutePath: file.absolutePath,
             contentHash: file.contentHash,
-            diff
+            mode: file.mode,
+            diff,
         }
     }
 
@@ -38,17 +39,8 @@ export function createEditFileApprovalAdapter(
         prepare,
 
         async validate(args, snapshot) {
-            // 1. 重新安全读取文件
-            const { fileName } = args;
-            const file = await readEditableFile(workspace, fileName);
-            // 2. 比较 absolutePath
-            if (file.absolutePath !== snapshot.absolutePath) {
-                throw new Error('The target file path has changed!');
-            }
-            // 3. 比较 contentHash
-            if (file.contentHash !== snapshot.contentHash) {
-                throw new Error('The target file content has changed!');
-            }
+            const file = await readEditableFile(workspace, args.fileName);
+            assertEditableFileUnchanged(file, snapshot);
         },
     } satisfies ApprovalAdapter<'edit_file'>);
 }

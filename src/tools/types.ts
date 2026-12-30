@@ -25,7 +25,7 @@ export interface ExecutionSnapshotMap {
 
     readonly edit_file: Pick<
         ApprovalSnapshotMap['edit_file'],
-        'absolutePath' | 'contentHash'
+        'absolutePath' | 'contentHash' | 'mode'
     >;
 }
 
