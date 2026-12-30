@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度：Day26-C3 已完成审批适配器、精确替换、Unified Diff 生成和文件快照存储。** CLI 默认只读，启用创建权限后可逐项审批新文件。编辑已有文件和回滚尚未接入。
+**当前进度 · Day26-C4 已完成，下一节为 [Day27-A 工具参数流](docs/roadmap.md)。** CLI 默认只读，`--allow-write` 可逐项审批创建和编辑。正文已流式显示，创建代码与编辑 Diff 在完整参数到达后展示。文件历史与回滚待实现。
 
 ## 功能
 
@@ -439,7 +439,7 @@ MCP 是外部能力接入协议，Function Calling 是模型工具调用机制�
 
 根目录可选 `plugins.json` 声明 `enabledPlugins`（缺失或空列表默认禁用）。`plugins/<name>/plugin.json` 声明版本、描述及相对 MCP 配置/Skill 路径；严格校验名称、文件大小、真实路径与目标类型。PluginManager 启动时按配置顺序初始化各 MCP Manager，再统一发现 Skill；失败尽力回滚已注册 MCP 工具，保留旧 Skill 快照。退出时关闭插件与宿主 MCP 连接。仅限可信本地插件，不提供沙箱、热卸载或运行时安装；CLI 启动的 MCP 子进程默认使用 Agent 根目录，显式配置的相对 cwd 也以该目录为基准。
 
-Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`initialActiveTools` 未指定时兼容全部工具，显式空数组不暴露工具。CLI 默认提供六个初始工具（时间、目录、文件读取、代码搜索、load_skill、search_tools）。启用 `--allow-create-file` 后，模型首轮也能看到 `create_file`。关闭时内置创建工具不注册，`search_tools` 无法将其激活。`search_tools` 先 trim/lowercase 后按空白分词去重，名称完全匹配加10分，每个关键词命中名称加3分、否则命中描述加1分，过滤零分、全候选排序后截取 limit，返回名称和描述（默认 10，最多 20）；仅可信搜索工具的合法成功结果可累计激活已注册名称。下一轮才暴露新增 Schema；同一轮执行按该轮 Schema 名称快照校验，未激活调用拒绝。每轮按实际 Schema 重算上下文预算。激活不是授权白名单，全部已注册工具仍可被发现。新 run 重置激活集合，历史仍保留。
+Registry 保存全部已注册能力；每次 run 独立创建 ActiveToolSet。`initialActiveTools` 未指定时兼容全部工具，显式空数组不暴露工具。CLI 默认提供六个初始工具（时间、目录、文件读取、代码搜索、load_skill、search_tools）。启用 `--allow-create-file` 后，模型首轮也能看到 `create_file`。启用 `--allow-write` 后同时可见 `create_file` 和 `edit_file`。默认只读时两个写入工具都不注册，`search_tools` 无法将其激活。`search_tools` 先 trim/lowercase 后按空白分词去重，名称完全匹配加10分，每个关键词命中名称加3分、否则命中描述加1分，过滤零分、全候选排序后截取 limit，返回名称和描述（默认 10，最多 20）；仅可信搜索工具的合法成功结果可累计激活已注册名称。下一轮才暴露新增 Schema；同一轮执行按该轮 Schema 名称快照校验，未激活调用拒绝。每轮按实际 Schema 重算上下文预算。激活不是授权白名单，全部已注册工具仍可被发现。新 run 重置激活集合，历史仍保留。
 
 示例插件见 [demo-plugin](plugins/demo-plugin/README.md)。从仓库根目录启动，将 `demo-plugin` 加入本地 `plugins.json` 的 enabledPlugins 后，可用 `/skills` 和 `demo-plugin-check` 完成真实 MCP + Skill + 动态激活自检；移除启用项并重启即可禁用。默认不启用示例。
 
@@ -521,12 +521,9 @@ LLM_MODEL=your_model_id
 从项目根目录启动。Skill 文件名统一为 `SKILL.md`。当前 mcp.json 配置包含 project-info、filesystem 和 chrome-devtools（WebMCP 实验）；npx 可能联网安装并执行包，仅在可信测试工作区运行。Chrome DevTools 白名单包含页面查询、快照、截图、WebMCP 工具发现/执行及 click/fill，可能产生页面操作副作用；MCP 不受本地文件工具权限约束。按需移除不使用的 Server 配置后重启。
 
 ```bash
-# 默认 Graph
+# 默认 Graph，CLI 始终开启正文流式输出
 npm run dev
 AGENT_RUNTIME=graph npm run dev
-
-# 可选流式 Agent（默认关闭）
-AGENT_STREAM=1 npm run dev
 
 # 从 dev-agent 目录启动，指定另一个项目，只读
 npm run dev -- --workspace /path/to/project
@@ -767,6 +764,8 @@ npm run test:coverage
 
 ### 测试结果
 
+Day 26-C4（2026-12-30）在 `5a1680c` 通过源码类型检查和全量测试（93 个文件，2574 项）。LangGraph 1.8.2 已通过子 Agent 超时取消回归测试。
+
 Day 26-C3（2026-12-27）全量 89 个文件、2537/2537 通过。新增 [精确替换测试](tests/utils/apply-exact-edit.test.ts) 和 [文件快照测试](tests/core/snapshot-store.test.ts)。
 
 Day 26-B（2026-12-26）全量 87 个文件、2493/2493 通过。工作区集成测试见 `tests/tools/workspace-tools.test.ts`，真实搜索用例要求安装 ripgrep。
@@ -923,7 +922,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
                          └─ 正文增量 → streamComplete → completeWithReliability → AgentEvent → CLI
 ```
 
-每次模型尝试独立累加 choice.index=0，按 tool_call.index 重组 id/name/arguments，拼接 content/refusal；记录 finish_reason，消费结束后仅接受 stop/tool_calls，工具参数仍由原执行层解析与校验。无事件回调时保持非流式。AgentEvent 按轮发送 model_start、text_delta、model_end（成功时，含 hasToolCalls）；Graph 通过 Runtime Context 注入回调，不写入 State。CLI AGENT_STREAM=1 输出等待提示及正文增量，避免最终重复打印。工具仍在完整消息后串行执行，取消或失败不提交 Session；已经展示的部分正文不可撤回。
+每次模型尝试独立累加 choice.index=0，按 tool_call.index 重组 id/name/arguments，拼接 content/refusal；记录 finish_reason，消费结束后仅接受 stop/tool_calls，工具参数仍由原执行层解析与校验。无事件回调时保持非流式。AgentEvent 按轮发送 model_start、text_delta、model_end（成功时，含 hasToolCalls）；Graph 通过 Runtime Context 注入回调，不写入 State。CLI 默认输出等待提示及正文增量，避免最终重复打印。工具仍在完整消息后串行执行，取消或失败不提交 Session；已经展示的部分正文不可撤回。
 
 ### 7. 异常处理
 
@@ -974,6 +973,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
 | Day 25：Human-in-the-loop | 完成进程内审批与恢复 | [学习日记](docs/learning/day25.md) |
 | Day 26-A：CLI 人工审批 | 完成逐项审批、多轮恢复、取消清理和历史提交 | [学习日记](docs/learning/day26.md) |
 | Day 26-B：Workspace | 完成工作区注入、路径策略和审批创建 | [学习日记](docs/learning/day26.md) |
+| Day 26-C4 | 文件编辑、Diff 审批、权限复核与终端代码高亮 | [学习日记](docs/learning/day26.md) |
 | Day 26-C1 至 C3 | 审批适配器、精确替换、Diff 生成、内容寻址快照 | [学习日记](docs/learning/day26.md) |
 
 Day 6 真实 DeepSeek CLI：正常时间查询（2 轮/1 工具），代码分析在第 3 轮请求阶段取消（此前 6 次只读工具调用），/history 保留之前成功历史，随后时间查询正常，空闲退出无异常堆栈。真实历史裁剪未触发；网络超时、重试及工具执行中取消主要由 Mock 验证。
@@ -997,9 +997,9 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 - MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/执行级输出预算、可信进程隔离和 SDK 自动分页边界实测待补。
 - Skill 路径/类型/大小检查与读取之间仍存在 TOCTOU；尚无并发刷新控制、刷新取消、跨 Registry/Prompt 事务或显式目录信任审批。旧 Tool Message 中已加载的正文不会随刷新撤销；metadata/正文不是权限边界。CLI /skills 空列表目前仅显示数量 0，未单独输出空列表提示。
 
-- Agent Loop 默认非流式，AGENT_STREAM=1 可流式传输正文并聚合工具调用，工具仍串行执行。
+- CLI 默认流式传输正文。工具参数在内部聚合，待完整消息到达后才展示审批，工具仍串行执行。
 - 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 支持按行切片但仍整读受限文件。
-- Streaming Function Calling 仅处理 0 号候选与标准 function call；不展示 reasoning/refusal/工具参数增量或实际 Usage，未验证所有 Provider；异常/取消无成功 model_end，CLI 半行收尾待加固。
+- Streaming Function Calling 仅处理 0 号候选与标准 function call；不展示 reasoning/refusal/工具参数增量或实际 Usage，未验证所有 Provider；异常或取消时不发送成功的 model_end。
 - 自定义 Zod refine 约束不一定能导出至 JSON Schema；当前工厂采用同步解析，尚不支持异步校验。模型对工具权限的理解仍可能有误。
 - 已有基础文件访问控制、单次工具超时与取消，尚无生产级权限沙箱；非协作任务可能在超时后继续运行。
 - 工具错误反馈已实现，Day 7 真实模型已验证路径权限错误后的自主恢复。

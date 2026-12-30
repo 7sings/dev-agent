@@ -1,10 +1,20 @@
 # 当前学习状态（交接快照）
 
-2026-12-27 · Day26-C3 已完成。下一步是 **Day26-C4 · edit_file 与 Diff 审批**。
+2026-12-30 · Day26-C4 完成。下一次从 **Day27-A · 工具参数流** 开始。分节安排见[学习路线](roadmap.md)。
 
 ## 下次会话起点
 
-先读 AGENTS.md、[路线图](roadmap.md) 和 [Day26 日记](learning/day26.md)。先设计 edit_file 参数、路径和文件大小限制，再把完整 Diff 与原文哈希绑定到审批快照。当前只有 create_file 注册了审批适配器。审批期间原文有变化时拒绝旧操作，重新生成方案。用户参与关键设计，重复实现和测试由 AI 辅助。
+用 45–60 分钟回答一个问题：模型已经开始生成文件，为什么 CLI 还看不到第一行？先回放一次没有正文、只有 `tool_calls` 的请求。观察第一片参数到达时 `StreamAccumulator.append()` 的返回值，再设计参数增量事件。
+
+- **入口** [累加器](../src/core/stream-accumulator.ts)、[LLM 流式调用](../src/core/llm.ts)、[事件类型](../src/core/agent-events.ts)。对照 [流式测试](../tests/core/llm-streaming.test.ts) 和 [重试测试](../tests/core/stream-reliability.test.ts)。
+- **停止条件** 暂停模拟流，在发送最后一片之前断言 CLI 监听器已收到工具参数事件。验证交错调用不串台、最终参数不变、正文无重复。下一次才做增量 JSON 解析和预览。
+- **分工** 学习者定义事件与核心分发逻辑，AI 协助构造回放数据和回归测试。无需真实 API 调用。
+
+## Day26-C4 验收结果
+
+- `--allow-write` 允许逐项审批创建和编辑，`--allow-create-file` 仍只允许创建。编辑审批绑定路径、原文摘要、权限与 Diff。提交前复核并保存原始字节，最终复核与 rename 之间仍有竞态窗口。版本历史和用户回滚待做。
+- 创建预览、编辑 Diff、模型回答中的代码块和读取历史已支持高亮。CLI 在 `5a1680c` 后始终传入 onEvent，模型正文流式显示。工具参数在内部聚合，正式审批仍等待完整参数。
+- 在 `5a1680c` 验证源码类型检查和全量测试，93 个文件、2574 项通过。LangGraph 已升级到 1.8.2，嵌套调用取消回归用例通过。未由自动测试推断真实供应商的分片节奏。
 
 ## Day26-C1 至 C3 验收结果
 
@@ -53,7 +63,7 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 
 ## 当前基础架构
 
-- LLMClient 提供 complete/chat/streamChat/streamComplete；ChatSession 保存完整历史、成功后提交，AgentRunner 保留统一接口，Graph 为唯一 Runtime，AGENT_RUNTIME 仅接受 graph。Graph Runtime 无正式 Checkpoint。
+- LLMClient 提供 complete/chat/streamChat/streamComplete；ChatSession 保存完整历史、成功后提交，AgentRunner 保留统一接口，Graph 为唯一 Runtime，AGENT_RUNTIME 仅接受 graph。Graph 通过 MemorySaver 在同一进程内暂停和恢复。
 - 公共 agent-support 与 reliability：模型 retry(withTimeout)，SDK maxRetries=0；工具 withTimeout 不自动重试；全局取消向上传播，普通工具错误反馈模型。默认 maxIterations=10、llmTimeoutMs=60000（CLI 180000）、llmMaxRetries=2、toolTimeoutMs=10000。
 - ContextManager 共享启发式估算器，CLI 实验配置 327680/40960/20480；Day20 已接入两级模型可见工具正文预算及压力裁剪，仍超限时失败；保留可容纳的连续历史后缀。Day21 已做新的有界 Review，完成情况与事实准确性需分开评估，原 Day10 同口径复测未确认。
 - 内置源码读取工具使用 SafePath、扩展名及敏感文件名限制，64 KiB 读取限制及按行切片（默认200、最多500行）；ripgrep 字面量搜索、结果截断、子进程输出预算与 Signal。不是生产沙箱。
@@ -69,8 +79,8 @@ ScannedFile → CodeDocument；Parser 根据原文输出 CodeSpan 边界，Chunk
 - MCP：可信第三方版本固定、工具执行级输出预算（模型可见正文已有统一限制）、自动分页边界实测、异常退出检测/重连、关闭失败追踪、运行中调用优雅关闭。严格全有或全无初始化，可选 Server 降级尚未支持。当前关闭逻辑若注销意外抛错，仍需保证 Client 清理；本地注册事务不撤销外部副作用。
 - Context：真实 Tokenizer/Usage 校准、API 输出长度限制、JSON/Unicode 安全裁剪、自动重复探索停止、LLM Compaction、ArtifactStore、Prompt Cache 评测；完整历史持续增长，正文预算不限制工具执行/存储。
 - Runtime：整体 deadline、幂等性、Jitter/Retry-After、会话持久化/并发 CAS、跨进程审批恢复、暂停任务过期与共享预算；普通纯文本 chat/streamChat 尚未接入自研可靠性；Agent 的 complete/streamComplete 已共用可靠性策略。
-- LangGraph #3553 依赖版本及 Case 08 正式修复核验；历史覆盖率不是今日覆盖率。
+- 实际供应商是否分片返回工具参数仍需观测。历史覆盖率不能代表当前覆盖率。
 
 ## 新会话提示词
 
-继续 dev-agent Day26-C4。先讨论 edit_file 的输入和审批展示，再接入已有的精确替换、Diff 和快照存储。每次只推进一个验收点。
+继续 dev-agent Day27-A。先用一个只有工具调用、没有正文的模拟流定位延迟。今天只打通工具参数事件，监听器在流结束前收到分片就停，保留现有审批和执行边界。
