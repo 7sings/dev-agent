@@ -99,7 +99,6 @@ try {
 
   const runtimeMode = process.env.AGENT_RUNTIME ?? 'graph';
 
-  const streamingEnabled = process.env.AGENT_STREAM === '1';
 
   // 保留显式 Graph 配置的兼容性，其他 Runtime 均已退役。
   if (runtimeMode !== 'graph') {
@@ -275,7 +274,7 @@ try {
                 signal: currentController.signal,
                 llmTimeoutMs: 180_000,
                 initialActiveTools,
-                onEvent: streamingEnabled ? onEvent : undefined,
+                onEvent,
                 onApproval: (request, signal) => askApprovals(request, rl, signal),
               });
               if (!hasPrintedText) {
