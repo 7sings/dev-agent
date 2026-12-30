@@ -6,6 +6,10 @@ export interface Workspace {
     readonly root: string;
 }
 
+export type FileAccessMode =
+    | 'read'
+    | 'create'
+    | 'write';
 
 export async function createWorkspace(
     root: string,
