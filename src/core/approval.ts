@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import canonicalize from 'canonicalize';
 import { z } from 'zod';
 import type { ToolExecutionApproval } from '../tools/types.js';
-import { hasApprovalAdapter, type ApprovalAdapterRegistry } from "./approval-adapter";
+import { hasApprovalAdapter, type ApprovalAdapterRegistry, type ApprovalArgsMap } from "./approval-adapter";
 
 const approvalDecisionSchema = z.discriminatedUnion('decision', [
     z.strictObject({
@@ -48,6 +48,7 @@ const unsignedEditFileApprovalSchema =
         snapshot: z.strictObject({
             absolutePath: z.string().min(1),
             contentHash: sha256Schema,
+            diff: z.string().min(1),
         }),
     });
 
@@ -111,14 +112,10 @@ export type ApprovalRequest = z.infer<typeof approvalRequestSchema>
 export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;
 
-
-export function calculateFingerprint(
-    approval: UnsignedApproval & { fingerprint?: string },
+function calculateValidatedFingerprint(
+    approval: UnsignedApproval,
 ): string {
-    const { fingerprint: _, ...unsigned } = approval;
-
-    const validated = unsignedApprovalSchema.parse(unsigned);
-    const str = canonicalize(validated);
+    const str = canonicalize(approval);
 
     if (!str) {
         throw new Error('Failed to serialize approval.');
@@ -127,6 +124,56 @@ export function calculateFingerprint(
     return createHash('sha256')
         .update(str)
         .digest('hex');
+}
+export function calculateFingerprint(
+    approval: UnsignedApproval & { fingerprint?: string },
+): string {
+    const { fingerprint: _, ...unsigned } = approval;
+
+    const validated = unsignedApprovalSchema.parse(unsigned);
+
+    return calculateValidatedFingerprint(validated);
+}
+
+async function prepareFor<K extends keyof ApprovalArgsMap>(
+    registry: ApprovalAdapterRegistry,
+    toolName: K,
+    toolCallId: string,
+    rawArgs: unknown,
+): Promise<PendingApproval> {
+    // 1. 获取 adapter
+    const adapter = registry[toolName];
+
+    // 2. 解析参数
+    const args = adapter.parameters.parse(rawArgs);
+
+    // 3. 参数规范化及幂等性检查
+    const canonicalArgs = canonicalize(args);
+
+    const reparsed = adapter.parameters.parse(args);
+
+    if (!canonicalArgs || canonicalize(reparsed) !== canonicalArgs) {
+        throw new Error(
+            'Tool parameter normalization is not idempotent.'
+        );
+    }
+    // 4. 生成 snapshot
+    const snapshot = await adapter.prepare(args);
+
+    // 5. 使用 unsignedApprovalSchema 校验
+    const validated = unsignedApprovalSchema.parse({
+        toolCallId,
+        toolName,
+        canonicalArgs,
+        snapshot,
+    });
+    // 6. 计算 fingerprint
+    const fingerprint = calculateValidatedFingerprint(validated);
+    // 7. 返回完整审批对象
+    return {
+        ...validated,
+        fingerprint,
+    };
 }
 export async function createPendingApproval(
     toolCallId: string,
@@ -141,31 +188,8 @@ export async function createPendingApproval(
     if (!hasApprovalAdapter(registry, toolName)) {
         throw new Error(`The tool: ${toolName} can not be approved!`);
     }
-    const adapter = registry[toolName];
-    const args = adapter.parameters.parse(rawArgs);
-    const canonicalArgs = canonicalize(args);
 
-    const reparsed = adapter.parameters.parse(args);
-
-    if (!canonicalArgs || canonicalize(reparsed) !== canonicalArgs) {
-        throw new Error(
-            'Tool parameter normalization is not idempotent.'
-        );
-    }
-
-    const snapshot = await adapter.prepare(args);
-
-    const approval: UnsignedApproval = {
-        toolCallId,
-        toolName,
-        canonicalArgs,
-        snapshot,
-    };
-
-    return {
-        ...approval,
-        fingerprint: calculateFingerprint(approval),
-    };
+    return prepareFor(registry, toolName, toolCallId, rawArgs);
 
 }
 

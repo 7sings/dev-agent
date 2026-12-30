@@ -3,10 +3,12 @@ import { createFileParamsSchema } from '../tools/create-file';
 import type { ApprovalSnapshotMap } from './approval';
 import type { Workspace } from './workspace';
 import { createFileApprovalAdapter } from './approval-adapters/create-file';
+import type { editFileParamsSchema } from '../tools/edit-file';
+import { createEditFileApprovalAdapter } from './approval-adapters/edit-file';
 
 export type ApprovalArgsMap = {
     create_file: z.infer<typeof createFileParamsSchema>;
-    // edit_file 暂时还没有实现
+    edit_file: z.infer<typeof editFileParamsSchema>;
 };
 
 export interface ApprovalAdapter<
@@ -31,10 +33,10 @@ export type ApprovalAdapterRegistry = {
 export function createApprovalAdapterRegistry(
     workspace: Workspace,
 ): ApprovalAdapterRegistry {
-    const adapter = createFileApprovalAdapter(workspace);
 
     return Object.freeze({
-        [adapter.toolName]: adapter,
+        create_file: createFileApprovalAdapter(workspace),
+        edit_file: createEditFileApprovalAdapter(workspace),
     });
 }
 

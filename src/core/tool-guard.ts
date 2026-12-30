@@ -1,8 +1,8 @@
 import canonicalize from 'canonicalize';
-import { hasApprovalAdapter, type ApprovalAdapterRegistry } from './approval-adapter.js';
+import { hasApprovalAdapter, type ApprovalAdapterRegistry, type ApprovalArgsMap } from './approval-adapter.js';
 import { hasCreateFileRoot } from '../tools/create-file.js';
 import type { Tool } from "../tools/types";
-import { type PendingApproval, type ApprovalDecision, calculateFingerprint } from "./approval";
+import { type PendingApproval, type ApprovalDecision, calculateFingerprint, type ApprovalSnapshotMap } from "./approval";
 import { evaluateToolPolicy, type ToolPolicyContext } from "./tool-policy";
 
 export type ToolGuardResult =
@@ -24,6 +24,34 @@ export interface ApprovedToolGuardInput {
     readonly approvalAdapters: ApprovalAdapterRegistry;
 }
 
+type BoundApproval<K extends keyof ApprovalArgsMap> = {
+    [P in K]: {
+        toolName: P;
+        canonicalArgs: string;
+        snapshot: ApprovalSnapshotMap[P];
+    };
+}[K];
+async function validateFor<K extends keyof ApprovalArgsMap>(
+    registry: ApprovalAdapterRegistry,
+    pendingApproval: BoundApproval<K>,
+): Promise<ToolGuardResult> {
+    const adapter = registry[pendingApproval.toolName];
+
+    const args = adapter.parameters.parse(
+        JSON.parse(pendingApproval.canonicalArgs)
+    );
+
+    if (canonicalize(args) !== pendingApproval.canonicalArgs) {
+        return {
+            kind: 'deny',
+            reason: 'The approved arguments have changed.',
+        };
+    }
+
+    await adapter.validate(args, pendingApproval.snapshot);
+
+    return { kind: 'pass' };
+}
 export async function guardApprovedTool(
     input: ApprovedToolGuardInput,
 ): Promise<ToolGuardResult> {
@@ -79,19 +107,11 @@ export async function guardApprovedTool(
                 reason: 'The approval fingerprint has changed!'
             }
         }
-        const adapter = approvalAdapters[pendingApproval.toolName];
-        const args = adapter.parameters.parse(JSON.parse(pendingApproval.canonicalArgs));
-        if (canonicalize(args) !== pendingApproval.canonicalArgs) {
-            return { kind: 'deny', reason: 'The approved arguments have changed.' };
-        }
-        await adapter.validate(args, pendingApproval.snapshot);
+        return await validateFor(approvalAdapters, pendingApproval)
     } catch {
         return {
             kind: 'deny',
             reason: 'Failed to validate the approved operation.',
         }
-    }
-    return {
-        kind: 'pass'
     }
 }
