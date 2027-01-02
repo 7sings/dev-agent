@@ -17,30 +17,31 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it('highlights new files with syntax and added-line backgrounds in preview and full views', async () => {
+it('shows only a summary for new files because content was already streamed', async () => {
     const code = Array.from({ length: 25 }, (_, i) => `const item${i} = ${i};`).join('\n');
     const approval = create(code);
     const original = structuredClone(approval);
     for (const mode of ['preview', 'full'] as const) {
         const output = await formatTerminalApproval(approval, mode, tty);
-        expect(output).toContain('\x1b[48;2;');
-        expect(output).toContain('\x1b[38;2;');
-        expect(plain(output)).toContain('1 + const item0 = 0;');
-        expect(plain(output).includes('25 + const item24')).toBe(mode === 'full');
-        expect(plain(output).includes('输入 v')).toBe(mode === 'preview');
+        expect(output).toBe(formatApproval(approval, mode));
+        expect(output).toContain('Path: /tmp/debounce.ts');
+        expect(output).toContain('Lines: 25');
+        expect(output).not.toContain('const item0');
+        expect(output).not.toContain('输入 v');
     }
     expect(approval).toEqual(original);
 });
 
 it('preserves the visible difference between an empty file and a blank line', async () => {
     expect(plain(await formatTerminalApproval(create(''), 'full', tty))).toContain('空文件');
-    expect(plain(await formatTerminalApproval(create('\n'), 'full', tty))).toContain('1 +');
+    expect(plain(await formatTerminalApproval(create('\n'), 'full', tty))).toContain('Lines: 1');
 });
 
-it('never executes terminal escapes from create_file content', async () => {
-    const text = await formatTerminalApproval(create('x\x1b[2J\u202e'), 'full', tty);
+it('never executes terminal escapes from create_file paths', async () => {
+    const approval = { ...create('x\x1b[2J'), snapshot: { absolutePath: '/tmp/\x1b[2J\u202e.ts' } };
+    const text = await formatTerminalApproval(approval, 'full', tty);
     expect(text).not.toContain('\x1b[2J');
-    expect(plain(text)).toContain('x\\x1b[2J\\u202e');
+    expect(text).toContain('\\x1b[2J\\u202e');
 });
 
 it('streams prose immediately, buffers only a partial code line and flushes unfinished blocks', async () => {

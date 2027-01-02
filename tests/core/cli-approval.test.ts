@@ -113,25 +113,20 @@ describe('审批展示', () => {
     it('路径和工具名单行显示，UTF-8 大小使用原始正文', () => {
         const text = formatApproval({ ...snapshot('中😀\r'), snapshot: { absolutePath: '/a\nSize: 0' } });
         expect(escapeTerminalField('x\ty')).toBe('x\\ty');
-        expect(text).toContain('Tool: create_file\nPath: /a\\nSize: 0\nSize: 8 bytes');
-        expect(text).toContain('中😀\\x0d');
+        expect(text).toContain('Tool: create_file\nPath: /a\\nSize: 0\nSize: 8 bytes\nLines: 1');
     });
 
-    it('按码点截断超长单行，不切断 Emoji', () => {
-        const line = '😀'.repeat(200);
-        expect(formatApproval(snapshot(line))).not.toContain('truncated');
-        const approval = snapshot(line + '尾');
-        expect(formatApproval(approval)).toContain(line + '...');
-        expect(formatApproval(approval)).toContain('truncated');
-        expect(formatApproval(approval, 'full')).toContain(line + '尾');
-    });
-
-    it('第 21 行只在查看全文时出现', () => {
-        const twenty = Array(20).fill('abc').join('\n');
-        expect(formatApproval(snapshot(twenty))).not.toContain('truncated');
-        const approval = snapshot(twenty + '\nEND');
-        expect(formatApproval(approval)).not.toContain('END');
-        expect(formatApproval(approval, 'full')).toContain('END');
+    it('create_file 只展示摘要，不重复输出正文，也不提示查看全文', () => {
+        const approval = snapshot(Array(30).fill('SECRET_LINE').join('\n') + '\n');
+        for (const mode of ['preview', 'full'] as const) {
+            const text = formatApproval(approval, mode);
+            expect(text).toContain('Lines: 30');
+            expect(text).not.toContain('SECRET_LINE');
+            expect(text).not.toContain('truncated');
+            expect(text).not.toContain('Note:');
+        }
+        expect(formatApproval(snapshot(''))).toContain('Note: 空文件');
+        expect(formatApproval(snapshot('x'))).toContain('Note: 文件末尾无换行');
     });
 });
 
@@ -172,7 +167,7 @@ describe('CLI、Session 与 Graph 审批', () => {
     });
 
 
-    it('一读两写，查看全文和非法输入不提交决定，最终只创建批准的文件', async () => {
+    it('一读两写，create_file 不支持 v，非法输入不提交决定，最终只创建批准的文件', async () => {
         const { root, session, controller, signal, reads, resume, before, released } =
             await setup(calls('read', 'a', 'b'), done);
         const { rl, output } = terminal(controller, ' V ', '', '?', ' Y ', ' n ');
@@ -189,8 +184,9 @@ describe('CLI、Session 与 Graph 审批', () => {
         expect(answer).toBe('done');
         expect(output()).toContain('[1/2]');
         expect(output()).toContain('[2/2]');
-        expect(output().match(/请重新输入/g)).toHaveLength(2);
-        expect(output().split('a.ts')).toHaveLength(3);
+        expect(output().match(/请重新输入/g)).toHaveLength(3);
+        expect(output()).not.toContain('查看全文');
+        expect(output().split('a.ts')).toHaveLength(2);
         expect(rl.listenerCount('SIGINT')).toBe(1);
         expect(resume).toHaveBeenCalledTimes(1);
         expect(reads).toHaveBeenCalledTimes(1);
