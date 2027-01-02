@@ -12,12 +12,15 @@ export interface ModelAttemptTrace {
     readonly endedAtMs?: number;
     readonly durationMs?: number;
     readonly firstTextDeltaMs?: number;
+    readonly firstReasoningDeltaMs?: number;
     readonly firstToolDeltaMs?: number;
     readonly firstVisibleLineMs?: number;
     readonly toolDeltaCount: number;
     readonly toolDeltaBytes: number;
     readonly textDeltaCount: number;
     readonly textDeltaBytes: number;
+    readonly reasoningDeltaCount: number;
+    readonly reasoningDeltaBytes: number;
 }
 
 export interface ModelSpanTrace {
@@ -94,12 +97,15 @@ interface MutableModelAttempt {
     endedAtMs?: number;
     durationMs?: number;
     firstTextDeltaMs?: number;
+    firstReasoningDeltaMs?: number;
     firstToolDeltaMs?: number;
     firstVisibleLineMs?: number;
     toolDeltaCount: number;
     toolDeltaBytes: number;
     textDeltaCount: number;
     textDeltaBytes: number;
+    reasoningDeltaCount: number;
+    reasoningDeltaBytes: number;
 }
 
 interface MutableModelSpan {
@@ -189,6 +195,8 @@ export class RunTrace {
                     toolDeltaBytes: 0,
                     textDeltaCount: 0,
                     textDeltaBytes: 0,
+                    reasoningDeltaCount: 0,
+                    reasoningDeltaBytes: 0,
                 };
                 const span: MutableModelSpan = {
                     iteration: event.iteration,
@@ -217,6 +225,8 @@ export class RunTrace {
                     toolDeltaBytes: 0,
                     textDeltaCount: 0,
                     textDeltaBytes: 0,
+                    reasoningDeltaCount: 0,
+                    reasoningDeltaBytes: 0,
                 });
                 break;
             }
@@ -229,6 +239,17 @@ export class RunTrace {
                 }
                 attempt.textDeltaCount++;
                 attempt.textDeltaBytes += Buffer.byteLength(event.delta, 'utf8');
+                break;
+            }
+
+            case 'reasoning_delta': {
+                const attempt = this.currentAttempt();
+                if (!attempt) break;
+                if (attempt.firstReasoningDeltaMs === undefined) {
+                    attempt.firstReasoningDeltaMs = clampDuration(ts - attempt.startedAtMs);
+                }
+                attempt.reasoningDeltaCount++;
+                attempt.reasoningDeltaBytes += Buffer.byteLength(event.delta, 'utf8');
                 break;
             }
 

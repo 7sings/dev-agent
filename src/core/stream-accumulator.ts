@@ -4,6 +4,7 @@ import type {
     ChatCompletionMessageToolCall,
 } from 'openai/resources/chat/completions';
 import { isNonNegativeInteger } from '../utils/reliability';
+import { getReasoningContent } from './reasoning.js';
 
 export interface ToolCallDelta {
     index: number;
@@ -15,6 +16,7 @@ export interface ToolCallDelta {
 export interface StreamDelta {
     contentDelta: string;
     toolCallDeltas: ToolCallDelta[];
+    reasoningDelta?: string;
 }
 
 interface PendingToolCall {
@@ -26,6 +28,7 @@ interface PendingToolCall {
 export class StreamAccumulator {
     private content = '';
     private refusal = '';
+    private reasoningContent = '';
 
     private readonly toolCalls =
         new Map<number, PendingToolCall>();
@@ -44,11 +47,13 @@ export class StreamAccumulator {
             throw new Error('The stream has already ended');
         }
 
-        // 累积 content 和 refusal
+        // 累积 content、refusal 和 reasoning_content
         const contentDelta = choice.delta.content ?? '';
+        const reasoningDelta = getReasoningContent(choice.delta) ?? '';
 
         this.content += contentDelta;
         this.refusal += choice.delta.refusal ?? '';
+        this.reasoningContent += reasoningDelta;
 
         const toolCallDeltas: ToolCallDelta[] = [];
         for (const { id, index, function: fn } of choice.delta.tool_calls ?? []) {
@@ -94,7 +99,11 @@ export class StreamAccumulator {
             this.finishReason = choice.finish_reason;
         }
 
-        return { contentDelta, toolCallDeltas };
+        return {
+            contentDelta,
+            toolCallDeltas,
+            ...(reasoningDelta ? { reasoningDelta } : {}),
+        };
     }
 
     finalize(): ChatCompletionMessage {
@@ -135,7 +144,7 @@ export class StreamAccumulator {
 
 
 
-        // 返回完整 ChatCompletionMessage
+        // 返回完整 ChatCompletionMessage（存在思考内容时保留 reasoning_content）
         return {
             role: 'assistant',
             content: this.content || null,
@@ -143,6 +152,9 @@ export class StreamAccumulator {
             ...(toolCalls.length > 0
                 ? { tool_calls: toolCalls }
                 : {}),
-        }
+            ...(this.reasoningContent
+                ? { reasoning_content: this.reasoningContent }
+                : {}),
+        };
     }
 }

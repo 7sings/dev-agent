@@ -24,6 +24,11 @@ export type AgentEvent =
         delta: string;
     }
     | {
+        type: 'reasoning_delta';
+        iteration: number;
+        delta: string;
+    }
+    | {
         type: 'model_end';
         iteration: number;
         hasToolCalls: boolean;

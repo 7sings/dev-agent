@@ -1,14 +1,25 @@
 // core/llm.ts
 
 import OpenAI from 'openai';
-import type { LLMConfig, Message } from '../types.js';
+import type { LLMConfig, Message, ThinkingConfig } from '../types.js';
 import type {
+  ChatCompletionCreateParamsNonStreaming,
+  ChatCompletionCreateParamsStreaming,
   ChatCompletionMessage,
   ChatCompletionTool,
   ChatCompletionToolChoiceOption,
 } from 'openai/resources/chat/completions';
 import { StreamAccumulator, type ToolCallDelta } from './stream-accumulator.js';
+import { prepareMessagesForModel } from './reasoning.js';
 import { attachMessageUsage, normalizeUsage, type TokenUsage } from './usage.js';
+
+type NonStreamingParams = ChatCompletionCreateParamsNonStreaming & {
+  thinking?: ThinkingConfig;
+};
+
+type StreamingParams = ChatCompletionCreateParamsStreaming & {
+  thinking?: ThinkingConfig;
+};
 
 export interface ChatOptions {
   messages: Message[];
@@ -28,6 +39,7 @@ export interface ChatOptions {
 export interface StreamingChatOptions extends ChatOptions {
   onToolCallDelta?: (delta: ToolCallDelta) => void;
   onTextDelta?: (delta: string) => void;
+  onReasoningDelta?: (delta: string) => void;
   /** 是否在流式请求中传 stream_options.include_usage */
   includeUsage?: boolean;
 }
@@ -35,16 +47,18 @@ export interface StreamingChatOptions extends ChatOptions {
 export class LLMClient {
   private readonly client: OpenAI;
   private readonly model: string;
+  private readonly thinking?: ThinkingConfig;
 
   constructor(config: LLMConfig) {
-    const { apiKey, baseURL, model } = config;
+    const { apiKey, baseURL, model, thinking } = config;
     // 初始化 SDK
     this.client = new OpenAI({
       apiKey,
       baseURL,
     });
-    // 保存模型名称
+    // 保存模型名称与思考模式配置
     this.model = model;
+    this.thinking = thinking;
   }
 
   async complete(
@@ -52,14 +66,17 @@ export class LLMClient {
   ): Promise<ChatCompletionMessage> {
     // 从 options 中获取请求参数
     const { messages, tools, toolChoice, signal, maxRetries, onUsage } = options;
-    // 调用 Chat Completions API
-    const response = await this.client.chat.completions.create({
+    const preparedMessages = prepareMessagesForModel(messages);
+    const params: NonStreamingParams = {
       model: this.model,
-      messages,
+      messages: preparedMessages,
       tools,
       tool_choice: toolChoice,
-      stream: false
-    }, {
+      stream: false,
+      ...(this.thinking ? { thinking: this.thinking } : {}),
+    };
+    // 调用 Chat Completions API
+    const response = await this.client.chat.completions.create(params, {
       signal,
       maxRetries
     });
@@ -117,23 +134,37 @@ export class LLMClient {
     options: StreamingChatOptions
   ): Promise<ChatCompletionMessage> {
 
-    const { messages, toolChoice, tools, signal, maxRetries, onTextDelta, onToolCallDelta, onUsage, includeUsage } = options;
+    const {
+      messages,
+      toolChoice,
+      tools,
+      signal,
+      maxRetries,
+      onTextDelta,
+      onToolCallDelta,
+      onReasoningDelta,
+      onUsage,
+      includeUsage,
+    } = options;
 
     // 检查取消状态
     signal?.throwIfAborted();
 
+    const preparedMessages = prepareMessagesForModel(messages);
+    const params: StreamingParams = {
+      model: this.model,
+      messages: preparedMessages,
+      stream: true,
+      ...(includeUsage || onUsage ? { stream_options: { include_usage: true } } : {}),
+      ...(this.thinking ? { thinking: this.thinking } : {}),
+      tool_choice: toolChoice,
+      tools,
+    };
 
     // 使用 SDK 创建 stream: true 的请求
     // 传递完整的 tools 和 tool_choice
     // 保留 signal 和 maxRetries
-    const stream = await this.client.chat.completions.create({
-      model: this.model,
-      messages,
-      stream: true,
-      ...(includeUsage || onUsage ? { stream_options: { include_usage: true } } : {}),
-      tool_choice: toolChoice,
-      tools
-    }, {
+    const stream = await this.client.chat.completions.create(params, {
       signal,
       maxRetries,
     });
@@ -145,12 +176,13 @@ export class LLMClient {
     // for await 遍历 stream
     // 检查取消状态
     // 调用 accumulator.append(chunk)
-    // 非空正文增量通过 onTextDelta 通知调用方
+    // 非空思考/正文增量通过回调通知调用方
     for await (const chunk of stream) {
       signal?.throwIfAborted();
       const chunkUsage = normalizeUsage(chunk.usage);
       if (chunkUsage) finalUsage = chunkUsage;
-      const { contentDelta, toolCallDeltas } = accumulator.append(chunk);
+      const { contentDelta, toolCallDeltas, reasoningDelta } = accumulator.append(chunk);
+      if (reasoningDelta) onReasoningDelta?.(reasoningDelta);
       if (contentDelta) onTextDelta?.(contentDelta);
       for (const delta of toolCallDeltas) {
         signal?.throwIfAborted();

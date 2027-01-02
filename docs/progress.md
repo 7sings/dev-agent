@@ -1,10 +1,14 @@
 # 当前学习状态（交接快照）
 
-2027-01-02 · Day27-E 完成。Day27 全部小节收尾，下一次可进入 **DeepSeek 思考模式及 `reasoning_content` 适配** 或 **Day28-A · 修改历史**。
+2027-01-02 · Day27-D/E 与 DeepSeek 思考模式适配完成。下一次可进入 **Day28-A · 修改历史**。
 
 ## 下次会话起点
 
-适配 DeepSeek 思考模式（`reasoning_content` 的流式/非流式提取、工具调用多轮回传、CLI 展示与历史保存）。
+开始 Day28-A（修改历史），或修复 `src/mcp/adapter.ts` 的 MCP 权限后重跑 `npm run eval:models` 收集最新模型对比报告。
+
+## DeepSeek 思考模式适配验收结果
+
+新增 `src/core/reasoning.ts`，支持 `LLM_THINKING=enabled|disabled` 配置并透传 `thinking` 参数；`StreamAccumulator`、`LLMClient`、`completeWithReliability`、`GraphAgentRuntime`、`RunTrace` 与 CLI 已打通 `reasoning_content` / `reasoning_delta` 流式提取、防重复重试与淡色展示。`prepareMessagesForModel` 保证同轮工具调用保留 `reasoning_content`，跨用户轮次自动剥离历史思考内容。源码、脚本与新增测试通过严格类型检查，全量测试通过。
 
 ## Day27-E 验收结果
 

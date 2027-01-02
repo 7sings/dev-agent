@@ -35,6 +35,7 @@ import type { PluginInfo } from './plugins/manifest';
 
 import { createFilePreviewRenderer } from './cli/file-preview-renderer.js';
 import type { AgentEventHandler } from './core/agent-events';
+import { parseThinkingEnv } from './core/reasoning.js';
 import { createRunTrace, formatTraceSummary, type AgentTraceSnapshot } from './core/trace.js';
 import { createWorkspaceToolOptions, resolveFileToolOptions } from './cli/workspace.js';
 import { createAssistantRenderer, formatReadHistory } from './cli/assistant-renderer.js';
@@ -55,10 +56,16 @@ console.log(`[Workspace] ${escapeTerminalField(fileOptions.workspace.root)}`);
 console.log(artifactRoot ? '[create_file] 需逐项审批' : '[create_file] 未启用');
 console.log(toolOptions.mode === 'write' ? '[edit_file] 需逐项审批' : '[edit_file] 未启用');
 
+const thinking = parseThinkingEnv(process.env.LLM_THINKING);
+if (thinking) {
+  console.log(`[LLM] thinking: ${thinking.type}`);
+}
+
 const llm = new LLMClient({
   apiKey: process.env.LLM_API_KEY!,
   baseURL: process.env.LLM_BASE_URL!,
   model: process.env.LLM_MODEL!,
+  ...(thinking ? { thinking } : {}),
 });
 
 const mcpManager = new McpManager(agentRoot);
@@ -260,6 +267,14 @@ try {
             const trace = createRunTrace();
             let hasPrintedText = false;
             let lineOpen = false;
+            let reasoningOpen = false;
+            const useDim = Boolean(stdout.isTTY && !process.env.NO_COLOR);
+
+            const closeReasoning = () => {
+              if (!reasoningOpen) return;
+              stdout.write(useDim ? '\x1b[0m\n' : '\n');
+              reasoningOpen = false;
+            };
 
             const onEvent: AgentEventHandler = event => {
               trace.recordEvent(event);
@@ -268,6 +283,7 @@ try {
                 if (preview.includes('  │ ')) {
                   trace.recordVisibleLine();
                 }
+                closeReasoning();
                 if (lineOpen) {
                   stdout.write(renderer.end() + '\n');
                   lineOpen = false;
@@ -277,6 +293,7 @@ try {
               switch (event.type) {
                 case 'model_start':
                   hasPrintedText = false;
+                  closeReasoning();
                   console.log('[Model] Generating...');
                   break;
 
@@ -288,7 +305,18 @@ try {
                 case 'approval_end':
                   break;
 
+                case 'reasoning_delta': {
+                  const safe = escapeTerminalText(event.delta);
+                  if (!reasoningOpen) {
+                    stdout.write(useDim ? '\x1b[2m[思考] ' : '[思考] ');
+                    reasoningOpen = true;
+                  }
+                  stdout.write(safe);
+                  break;
+                }
+
                 case 'text_delta':
+                  closeReasoning();
                   if (!lineOpen) {
                     stdout.write('助手: ');
                     hasPrintedText = true;
@@ -299,6 +327,7 @@ try {
                   break;
 
                 case 'model_end':
+                  closeReasoning();
                   if (lineOpen) {
                     stdout.write(renderer.end() + '\n');
                     lineOpen = false;
@@ -320,6 +349,7 @@ try {
                 stdout.write(`助手: ${renderer.write(res) + renderer.end()}\n`);
               }
             } catch (error) {
+              closeReasoning();
               if (lineOpen) stdout.write(renderer.end() + '\n');
               stdout.write(files.discard());
               if (currentController?.signal.aborted) {

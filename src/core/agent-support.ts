@@ -156,6 +156,7 @@ export async function completeWithReliability(
         onRetry?: (attempt: number) => void;
         onToolCallDelta?: (delta: ToolCallDelta, attempt: number) => void;
         onTextDelta?: (delta: string) => void;
+        onReasoningDelta?: (delta: string) => void;
         onUsage?: (usage: TokenUsage) => void;
     },
 ): Promise<ChatCompletionMessage> {
@@ -165,6 +166,7 @@ export async function completeWithReliability(
         signal: externalSignal,
         onTextDelta,
         onToolCallDelta,
+        onReasoningDelta,
         onUsage,
     } = config;
 
@@ -179,14 +181,14 @@ export async function completeWithReliability(
         };
 
 
-        if (!onTextDelta && !onToolCallDelta) {
+        if (!onTextDelta && !onToolCallDelta && !onReasoningDelta) {
             const message = await llm.complete(requestOptions);
             const usage = getMessageUsage(message);
             if (usage) onUsage?.(usage);
             return message;
         }
 
-        // 参数可随请求重试，按轮次隔离。正文一旦可见，仍禁止重试。
+        // 参数可随请求重试，按轮次隔离。可见思考或正文一旦输出，仍禁止重试。
         const attempt = ++attempts;
         if (attempt > 1) config.onRetry?.(attempt);
         const message = await llm.streamComplete({
@@ -199,6 +201,17 @@ export async function completeWithReliability(
                     onTextDelta(delta);
                 }
             },
+            ...(onReasoningDelta
+                ? {
+                    onReasoningDelta: delta => {
+                        internalSignal.throwIfAborted();
+                        if (delta) {
+                            hasEmittedText = true;
+                            onReasoningDelta(delta);
+                        }
+                    },
+                }
+                : {}),
             onToolCallDelta: delta => {
                 internalSignal.throwIfAborted();
                 onToolCallDelta?.(delta, attempt);

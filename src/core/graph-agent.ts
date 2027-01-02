@@ -62,6 +62,7 @@ import type { ToolRegistry } from '../tools/registry.js';
 import type { ContextManager } from './context-manager.js';
 import { ActiveToolSet } from '../tools/active-tool-set.js';
 import type { AgentEventHandler } from './agent-events.js';
+import { prepareMessagesForModel } from './reasoning.js';
 import {
     summarizeUsageRecords,
     type TokenUsage,
@@ -450,9 +451,12 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
         // 创建本轮执行快照
         const roundToolNames: string[] = tools.filter(tool => tool.type === 'function').map(tool => tool.function.name);
 
+        // 仅在当前用户轮次内保留 assistant.reasoning_content，历史轮次剥离后再估算上下文
+        const modelMessages = prepareMessagesForModel(requestMessages);
+
         // 如果 contextManager 存在，
-        // 调用 prepare(state.messages, context.tools)
-        const contextResult = this.contextManager?.prepare(requestMessages, tools);
+        // 调用 prepare(modelMessages, context.tools)
+        const contextResult = this.contextManager?.prepare(modelMessages, tools);
         //
         // 获取 contextResult
 
@@ -490,7 +494,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
         const assistantMessage = await completeWithReliability(
             this.llm,
             {
-                messages: contextResult?.messages ?? requestMessages,
+                messages: contextResult?.messages ?? modelMessages,
                 ...(isFinalIteration
                     ? {}
                     : { tools, toolChoice: 'auto' as const }),
@@ -511,6 +515,13 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 onTextDelta: onEvent
                     ? delta => onEvent({
                         type: 'text_delta',
+                        iteration,
+                        delta,
+                    })
+                    : undefined,
+                onReasoningDelta: onEvent
+                    ? delta => onEvent({
+                        type: 'reasoning_delta',
                         iteration,
                         delta,
                     })
