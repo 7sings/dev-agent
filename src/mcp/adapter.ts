@@ -1,6 +1,6 @@
 import type { Client } from '@modelcontextprotocol/client';
 
-import type { Tool } from '../tools/types';
+import type { Tool, ToolPermission } from '../tools/types';
 import type { ToolRegistry } from '../tools/registry';
 
 
@@ -17,7 +17,7 @@ export async function registerMcpTools(
     registry: ToolRegistry,
     serverName: string,
     allowedTools: readonly string[],
-
+    permission: ToolPermission = 'allow',
 ): Promise<void> {
     if (allowedTools.length === 0) {
         return;
@@ -46,6 +46,7 @@ export async function registerMcpTools(
         }
         const tool: Tool = {
             name,
+            permission,
 
             schema: {
                 type: 'function',

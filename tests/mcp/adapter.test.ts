@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@modelcontextprotocol/client';
 import { registerMcpTools } from '../../src/mcp/adapter';
+import { evaluateToolPolicy } from '../../src/core/tool-policy';
 import { ToolRegistry } from '../../src/tools/registry';
 
 const inputSchema = {
@@ -65,6 +66,35 @@ describe('registerMcpTools', () => {
                 parameters: inputSchema,
             },
         }]);
+        const registered = f.registry.get('mcp_fs_read');
+        expect(registered?.permission).toBe('allow');
+        expect(evaluateToolPolicy(registered!, {
+            deniedTools: new Set(),
+            approvalRequiredTools: new Set(),
+            approvableTools: new Set(),
+        })).toEqual({ kind: 'allow' });
+    });
+
+    it('supports explicit permission overrides and still respects host deny policy', async () => {
+        await registerMcpTools(
+            f.client, f.registry, 'fs', ['read'], 'ask',
+        );
+        const tool = f.registry.get('mcp_fs_read');
+        expect(tool?.permission).toBe('ask');
+        expect(evaluateToolPolicy(tool!, {
+            deniedTools: new Set(),
+            approvalRequiredTools: new Set(),
+            approvableTools: new Set(),
+        })).toMatchObject({ kind: 'deny' });
+
+        const allowRegistry = new ToolRegistry();
+        await registerMcpTools(f.client, allowRegistry, 'fs', ['read']);
+        const allowTool = allowRegistry.get('mcp_fs_read')!;
+        expect(evaluateToolPolicy(allowTool, {
+            deniedTools: new Set(['mcp_fs_read']),
+            approvalRequiredTools: new Set(),
+            approvableTools: new Set(),
+        })).toMatchObject({ kind: 'deny' });
     });
 
     it('uses the generated name when description is absent', async () => {
