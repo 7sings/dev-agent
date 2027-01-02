@@ -2,8 +2,8 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { assertWorkspaceAccess } from '../core/workspace-policy.js';
 
-// 使用 / 分段，逐段沿用原文件名规则，拒绝绝对路径、隐藏路径和 ..。
-const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;
+// 使用 / 分段，逐段限制字符和 UTF-8 字节数，拒绝绝对路径、隐藏路径和 ..。
+const SAFE_SEGMENT = /^[A-Za-z0-9\p{Unified_Ideograph}][A-Za-z0-9\p{Unified_Ideograph}._-]{0,254}$/u;
 
 export async function resolveSafeCreatePath(
     artifactRoot: string,
@@ -27,7 +27,7 @@ export async function resolveSafeCreatePath(
     if (!info.isDirectory()) throw new Error('artifactRoot must be a directory');
 
     const parts = typeof fileName === 'string' ? fileName.split('/') : [];
-    if (!parts.length || parts.some(part => !SAFE_SEGMENT.test(part))) {
+    if (!parts.length || parts.some(part => !SAFE_SEGMENT.test(part) || Buffer.byteLength(part, 'utf8') > 255)) {
         throw new Error('Invalid fileName');
     }
     const relative = parts.join(path.sep);

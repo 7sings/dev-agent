@@ -268,7 +268,9 @@ export async function executeToolCall(
     const { name, arguments: rawArgs } = toolCall.function;
     console.log(
         `[Tool Call] ${name}`,
-        rawArgs
+        name === 'create_file' || name === 'edit_file'
+            ? '[省略文件内容]'
+            : rawArgs,
     );
 
     let content: string;

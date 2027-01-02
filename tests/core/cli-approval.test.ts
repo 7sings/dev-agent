@@ -136,6 +136,42 @@ describe('审批展示', () => {
 });
 
 describe('CLI、Session 与 Graph 审批', () => {
+    function report(fileName: string): ChatCompletionMessage {
+        return { ...done, content: null, tool_calls: [{
+            id: 'report', type: 'function',
+            function: { name: 'create_file', arguments: JSON.stringify({ fileName, content: '# 测评报告' }) },
+        }] };
+    }
+
+    it('中文文件名经过一次审批后写入，工具日志不重复打印全文', async () => {
+        const name = '测评报告.md';
+        const { root, session, resume } = await setup(report(name), done);
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        await session.sendWithTools('生成报告', { onApproval: async request => {
+            expect(await readdir(root)).toEqual([]);
+            return reply(request);
+        } });
+        expect(resume).toHaveBeenCalledTimes(1);
+        expect(await readFile(join(root, name), 'utf8')).toBe('# 测评报告');
+        expect(JSON.stringify(log.mock.calls)).not.toContain('# 测评报告');
+    });
+
+    it('无效路径在审批前给出可操作的原因，不泄露路径或正文', async () => {
+        const { root, session, resume } = await setup(report('../测评报告.md'), done);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await session.sendWithTools('生成报告', { onApproval: async () => { throw new Error('unexpected'); } });
+        expect(resume).not.toHaveBeenCalled();
+        expect(await readdir(root)).toEqual([]);
+        const result = session.getHistory().find(m => m.role === 'tool');
+        expect(result?.content).toContain('fileName 无效');
+        expect(result?.content).toContain('不要原样重试');
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('未进入审批'));
+        const output = JSON.stringify([warn.mock.calls, result?.content]);
+        expect(output).not.toContain(root);
+        expect(output).not.toContain('测评报告');
+    });
+
+
     it('一读两写，查看全文和非法输入不提交决定，最终只创建批准的文件', async () => {
         const { root, session, controller, signal, reads, resume, before, released } =
             await setup(calls('read', 'a', 'b'), done);

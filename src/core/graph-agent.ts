@@ -226,6 +226,28 @@ function assertFunctionCalls(
     }
 }
 
+// 只返回固定提示，避免把系统路径、模型原文或校验器输入泄露给模型和终端。
+function createApprovalFailure(error: unknown): string {
+    if (error instanceof SyntaxError) return '参数不是有效的 JSON。';
+    if (error instanceof z.ZodError) return '需要且仅接受 fileName 和 content 两个字符串。';
+    if (error instanceof RangeError && error.message === 'Content must not exceed 64 KiB in UTF-8.') {
+        return '文件内容超过 64 KiB。';
+    }
+    if (error instanceof Error) {
+        switch (error.message) {
+            case 'Invalid fileName':
+                return 'fileName 无效。路径段须以汉字、英文字母或数字开头，后续还允许 . _ -，每段最多 255 个 UTF-8 字节。';
+            case 'Access to sensitive files is not allowed':
+            case 'Workspace access denied':
+                return '工作区策略禁止创建该文件。';
+            case 'Target parent must be a directory without symbolic links':
+                return '父目录必须为已有目录，不能经过符号链接。';
+        }
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '工作区或父目录不存在。';
+    }
+    return '无法准备文件创建审批。';
+}
+
 export class GraphAgentRuntime implements ResumableAgentRunner {
     private readonly graph: ReturnType<
         GraphAgentRuntime['buildGraph']
@@ -826,16 +848,15 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                     signal?.throwIfAborted();
 
                     pendingApprovalList.push(approval);
-                } catch {
+                } catch (error) {
                     signal?.throwIfAborted();
-
-                    results.set(
-                        call.id,
-                        createFailedToolMessage(
-                            call.id,
-                            `Failed to prepare approval for tool "${name}".`,
-                        ),
-                    );
+                    let reason = `Failed to prepare approval for tool "${name}".`;
+                    if (name === 'create_file') {
+                        const detail = createApprovalFailure(error);
+                        console.warn('[create_file] 未进入审批，未写入。' + detail);
+                        reason += ' ' + detail + ' 不要原样重试或擅自更换目标路径。';
+                    }
+                    results.set(call.id, createFailedToolMessage(call.id, reason));
                 }
             }
 

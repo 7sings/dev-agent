@@ -19,7 +19,7 @@ describe('resolveSafeCreatePath', () => {
         return artifacts;
     }
 
-    it.each(['report.md', 'notes.txt', 'index.ts', 'config.json', 'README', 'my-file_v2.test.ts'])(
+    it.each(['测评报告.md', '报告-v2_最终.md', '测'.repeat(85), 'report.md', 'notes.txt', 'index.ts', 'config.json', 'README', 'my-file_v2.test.ts'])(
         'allows a safe filename: %s',
         async fileName => {
             const artifacts = await createRoot();
@@ -32,7 +32,8 @@ describe('resolveSafeCreatePath', () => {
         '', '.', '..', '../report.md', 'subdir/report.md',
         '/tmp/report.md', 'artifacts/report.md', '.env',
         ' report.md', 'report.md ', 'report?.md', 'report\\0.md',
-        'a'.repeat(256),
+        'a'.repeat(256), '测'.repeat(86), '报告\u202e.md', '测评/../报告.md',
+        '报告.key', '报告\\a.md', '.报告.md', '测评 报告.md',
     ])('rejects an unsafe filename: %j', async fileName => {
         const artifacts = await createRoot();
         await expect(resolveSafeCreatePath(artifacts, fileName)).rejects.toThrow();

@@ -7,7 +7,7 @@ import { resolveSafeCreatePath } from '../utils/safe-create-path.js';
 import { atomicCreateFile } from '../utils/atomic-create-file.js';
 
 export const createFileParamsSchema = z.strictObject({
-    fileName: z.string().describe('Relative file path using /, e.g. src/utils/add.ts. The parent directory must exist.'),
+    fileName: z.string().describe('Relative file path using /, e.g. src/utils/add.ts. Use an existing parent directory. Each segment starts with an ASCII letter, digit or Han character and may also contain . _ - (max 255 UTF-8 bytes).'),
     content: z.string().describe('Text content to write into the new file. Maximum size: 64 KiB in UTF-8.'),
 });
 

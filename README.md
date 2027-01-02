@@ -706,7 +706,7 @@ npx tsc --noEmit
 
 以下边界仅适用于内置工具，第三方 MCP 的权限需单独管理。
 
-**创建文件**。`create_file` 只接受 `fileName` 和 `content`，返回 `fileName` 和 `bytesWritten`。使用 `/` 分隔路径，如 `src/utils/add.ts`。每段最多 255 个字符，首字符为 ASCII 字母或数字，其余字符还允许 `.`、`_` 和 `-`。父目录必须已存在，拒绝隐藏路径、目录跳转、链接重定向和受限配置文件。正文按 UTF-8 计，最多 64 KiB。工具先写临时文件，再通过硬链接发布，要求文件系统支持硬链接。发布成功后，即使后续对话取消，文件也会保留。
+**创建文件**。`create_file` 只接受 `fileName` 和 `content`，返回 `fileName` 和 `bytesWritten`。使用 `/` 分隔路径，如 `src/utils/add.ts`。每段最多 255 个 UTF-8 字节，首字符为汉字、ASCII 字母或数字，其余字符还允许 `.`、`_` 和 `-`。父目录必须已存在，拒绝隐藏路径、目录跳转、链接重定向和受限配置文件。正文按 UTF-8 计，最多 64 KiB。工具先写临时文件，再通过硬链接发布，要求文件系统支持硬链接。发布成功后，即使后续对话取消，文件也会保留。
 
 **读取源码**。CLI 内置工具使用工作区相对路径，如 `README.md` 和 `tests/example.ts`。读取和搜索支持 ts、tsx、js、jsx、json、md。通过 `resolve`、`relative` 与 `realpath` 校验逻辑路径及真实路径；拒绝空路径、绝对路径和越界符号链接。读取仅允许普通文件、指定扩展名及不超过 64 KiB 的内容，并拒绝常见敏感文件名。`read_file` 支持 `startLine`（1-based，默认1）、`limit`（默认200、最大500），返回原始文本的连续行切片、实际 startLine/endLine、totalLines、hasMore；复用 LineMap 保留原换行。仍完整读取受限文件后切片，非流式 I/O。
 
