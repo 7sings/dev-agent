@@ -1,10 +1,14 @@
 # 当前学习状态（交接快照）
 
-2027-01-02 · Day27-D 完成。下一次从 **Day27-E · Usage 与评测** 开始。
+2027-01-02 · Day27-E 完成。Day27 全部小节收尾，下一次可进入 **DeepSeek 思考模式及 `reasoning_content` 适配** 或 **Day28-A · 修改历史**。
 
 ## 下次会话起点
 
-将供应商实际 `usage`（prompt/completion/total tokens）接入 `LLMClient`、Runtime 与 Day22 评测报告，缺失值保留为未知，并按已知模型单价折算成本。
+适配 DeepSeek 思考模式（`reasoning_content` 的流式/非流式提取、工具调用多轮回传、CLI 展示与历史保存）。
+
+## Day27-E 验收结果
+
+新增 `src/core/usage.ts`，`LLMClient`、`GraphAgentRuntime`、`RunTrace`、`EvaluationReport` 与 `scripts/evaluate-models.ts` 已贯通实际 Token Usage 与估算分列；缺失值保留为 `null`，仅在已知合法单价且用量完整时折算成本。源码、脚本与新增测试通过严格类型检查，全量测试通过。见 [Day27](learning/day27.md)。
 
 ## Day27-D 验收结果
 

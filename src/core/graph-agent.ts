@@ -62,6 +62,11 @@ import type { ToolRegistry } from '../tools/registry.js';
 import type { ContextManager } from './context-manager.js';
 import { ActiveToolSet } from '../tools/active-tool-set.js';
 import type { AgentEventHandler } from './agent-events.js';
+import {
+    summarizeUsageRecords,
+    type TokenUsage,
+    type UsageRecord,
+} from './usage.js';
 import { approvalRequestSchema, createPendingApproval, toExecutionApproval, validateApprovalResponse, type ApprovalDecision, type ApprovalRequest, type ApprovalResponse, type PendingApproval } from './approval.js';
 import { evaluateToolPolicy, type ToolPolicyContext } from './tool-policy.js';
 import { randomUUID } from 'node:crypto';
@@ -131,6 +136,15 @@ const AgentState = new StateSchema({
         {
             reducer: (current, update) => current + update,
         }),
+
+    // 每轮模型调用的实际用量与启发式估算（独立记录，缺失保留为 null）
+    usageRecords: new ReducedValue<UsageRecord[], UsageRecord[]>(
+        z.array(z.custom<UsageRecord>()).default(() => []),
+        {
+            inputSchema: z.array(z.custom<UsageRecord>()),
+            reducer: (current, update) => [...current, ...update],
+        },
+    ),
 
 
     // response: ChatCompletionMessage
@@ -461,6 +475,9 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
         });
 
 
+        const estimatedInputTokens = contextResult?.estimatedInputTokens ?? null;
+        let modelUsage: TokenUsage | null = null;
+
         // 调用 this.llm.complete()
         //
         // messages: 裁剪后的消息或完整消息
@@ -498,6 +515,9 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                         delta,
                     })
                     : undefined,
+                onUsage: usage => {
+                    modelUsage = usage;
+                },
             }
         );
 
@@ -508,6 +528,8 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             type: 'model_end',
             iteration,
             hasToolCalls: Boolean(assistantMessage.tool_calls?.length),
+            ...(modelUsage ? { usage: modelUsage } : {}),
+            ...(estimatedInputTokens !== null ? { estimatedInputTokens } : {}),
         });
         signal?.throwIfAborted();
 
@@ -525,7 +547,8 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             messages: [assistantMessage],
             response: assistantMessage,
             iterations: 1,
-            roundToolNames
+            roundToolNames,
+            usageRecords: [{ usage: modelUsage, estimatedInputTokens }],
         }
     }
 
@@ -578,6 +601,9 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             throw new Error('No content in assistant message');
         }
 
+        const hasActualUsage = result.usageRecords.some(
+            record => record.usage !== null,
+        );
         return {
             taskId: taskId,
             status: 'completed',
@@ -585,7 +611,10 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 content: result.content,
                 messages: result.messages,
                 iterations: result.iterations,
-                toolCalls: result.toolCalls
+                toolCalls: result.toolCalls,
+                ...(hasActualUsage
+                    ? { usage: summarizeUsageRecords(result.usageRecords) }
+                    : {}),
             }
         }
     }

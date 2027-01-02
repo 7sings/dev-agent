@@ -1,4 +1,5 @@
 import type { ToolCallDelta } from './stream-accumulator.js';
+import type { TokenUsage } from './usage.js';
 
 export type AgentEvent =
     | {
@@ -26,6 +27,8 @@ export type AgentEvent =
         type: 'model_end';
         iteration: number;
         hasToolCalls: boolean;
+        usage?: TokenUsage;
+        estimatedInputTokens?: number;
     }
     | {
         type: 'tool_start';

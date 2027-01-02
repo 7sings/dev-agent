@@ -1,4 +1,5 @@
 import type { ToolCallDelta } from './stream-accumulator.js';
+import { getMessageUsage, type TokenUsage } from './usage.js';
 import type { ToolExecutionApproval } from '../tools/types.js';
 import type {
     AgentOptions,
@@ -155,6 +156,7 @@ export async function completeWithReliability(
         onRetry?: (attempt: number) => void;
         onToolCallDelta?: (delta: ToolCallDelta, attempt: number) => void;
         onTextDelta?: (delta: string) => void;
+        onUsage?: (usage: TokenUsage) => void;
     },
 ): Promise<ChatCompletionMessage> {
     const {
@@ -163,6 +165,7 @@ export async function completeWithReliability(
         signal: externalSignal,
         onTextDelta,
         onToolCallDelta,
+        onUsage,
     } = config;
 
     let hasEmittedText = false;
@@ -177,14 +180,18 @@ export async function completeWithReliability(
 
 
         if (!onTextDelta && !onToolCallDelta) {
-            return llm.complete(requestOptions);
+            const message = await llm.complete(requestOptions);
+            const usage = getMessageUsage(message);
+            if (usage) onUsage?.(usage);
+            return message;
         }
 
         // 参数可随请求重试，按轮次隔离。正文一旦可见，仍禁止重试。
         const attempt = ++attempts;
         if (attempt > 1) config.onRetry?.(attempt);
-        return llm.streamComplete({
+        const message = await llm.streamComplete({
             ...requestOptions,
+            ...(onUsage ? { includeUsage: true } : {}),
             onTextDelta: delta => {
                 internalSignal.throwIfAborted();
                 if (delta && onTextDelta) {
@@ -197,6 +204,9 @@ export async function completeWithReliability(
                 onToolCallDelta?.(delta, attempt);
             },
         });
+        const usage = getMessageUsage(message);
+        if (usage) onUsage?.(usage);
+        return message;
     }, {
         timeoutMs,
         signal: externalSignal,

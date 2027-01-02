@@ -37,3 +37,9 @@ tests/core/create-file-preview.test.ts 覆盖字符串未闭合、逐字符和�
 扩展 `AgentEvent` 增加 `tool_start` / `tool_end`（区分 `direct` 与 `approved` 执行来源）以及 `approval_start` / `approval_end`（区分 `completed` 与 `aborted` 状态）。新增 `src/core/trace.ts`（`RunTrace`、`createRunTrace`、`formatTraceSummary`），用同一条 `traceId` 关联模型、重试、工具和审批，分开记录首个参数分片、首个可见代码行、收流耗时、审批等待与实际执行耗时，仅保留计数、字节数和时间戳，不保存任何原始参数或正文。
 
 CLI 接入 `RunTrace`，支持 `AGENT_TRACE=1` 自动打印和 `/trace` 命令随时查看上一轮摘要。`tests/core/trace.test.ts` 用可控时钟验证了重试隔离、脱敏与耗时拆分，并用同一组 `create_file` 输入对比了整包与分片回放。
+
+## 27-E · 2027-01-02
+
+新增 `src/core/usage.ts`，统一规范化 OpenAI / DeepSeek 兼容的 `usage`（含 `cached_tokens` / `prompt_cache_hit_tokens`），缺失字段严格保留为 `null`（不以 0 冒充）。汇总结果将供应商实际 token 与 `ContextManager` 启发式估算分列；成本折算仅在提供合法 `ModelPricing` 且实际输入输出 token 完整时计算，否则返回 `null`。
+
+`LLMClient.complete` 与 `streamComplete` 接入 `onUsage`（流式自动传 `stream_options: { include_usage: true }`），经 `completeWithReliability` 与 `GraphAgentRuntime` 状态累加回传到 `AgentResult.usage`、`model_end` 事件、`RunTrace` 与 `EvaluationReport`（`usage` / `cost`），`scripts/evaluate-models.ts` 同步展示实际/估算用量与成本。`tests/core/usage.test.ts` 覆盖了规范化、部分缺失、缓存折扣成本、流式/非流式采集与固定样本报告。

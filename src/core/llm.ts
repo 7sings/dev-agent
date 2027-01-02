@@ -8,6 +8,7 @@ import type {
   ChatCompletionToolChoiceOption,
 } from 'openai/resources/chat/completions';
 import { StreamAccumulator, type ToolCallDelta } from './stream-accumulator.js';
+import { attachMessageUsage, normalizeUsage, type TokenUsage } from './usage.js';
 
 export interface ChatOptions {
   messages: Message[];
@@ -19,11 +20,16 @@ export interface ChatOptions {
 
   /** SDK 自身的重试次数 */
   maxRetries?: number;
+
+  /** 供应商返回实际 token 用量时的回调 */
+  onUsage?: (usage: TokenUsage) => void;
 }
 
 export interface StreamingChatOptions extends ChatOptions {
   onToolCallDelta?: (delta: ToolCallDelta) => void;
   onTextDelta?: (delta: string) => void;
+  /** 是否在流式请求中传 stream_options.include_usage */
+  includeUsage?: boolean;
 }
 
 export class LLMClient {
@@ -45,7 +51,7 @@ export class LLMClient {
     options: ChatOptions
   ): Promise<ChatCompletionMessage> {
     // 从 options 中获取请求参数
-    const { messages, tools, toolChoice, signal, maxRetries } = options;
+    const { messages, tools, toolChoice, signal, maxRetries, onUsage } = options;
     // 调用 Chat Completions API
     const response = await this.client.chat.completions.create({
       model: this.model,
@@ -61,6 +67,11 @@ export class LLMClient {
     const assistantMessage = response.choices[0]?.message;
     if (!assistantMessage) {
       throw new Error('No assistant message in response');
+    }
+    const usage = normalizeUsage(response.usage);
+    if (usage) {
+      attachMessageUsage(assistantMessage, usage);
+      onUsage?.(usage);
     }
     // 返回完整 assistant message
     return assistantMessage;
@@ -106,7 +117,7 @@ export class LLMClient {
     options: StreamingChatOptions
   ): Promise<ChatCompletionMessage> {
 
-    const { messages, toolChoice, tools, signal, maxRetries, onTextDelta, onToolCallDelta } = options;
+    const { messages, toolChoice, tools, signal, maxRetries, onTextDelta, onToolCallDelta, onUsage, includeUsage } = options;
 
     // 检查取消状态
     signal?.throwIfAborted();
@@ -119,6 +130,7 @@ export class LLMClient {
       model: this.model,
       messages,
       stream: true,
+      ...(includeUsage || onUsage ? { stream_options: { include_usage: true } } : {}),
       tool_choice: toolChoice,
       tools
     }, {
@@ -128,6 +140,7 @@ export class LLMClient {
 
     // 创建 StreamAccumulator 实例
     const accumulator = new StreamAccumulator();
+    let finalUsage: TokenUsage | null = null;
 
     // for await 遍历 stream
     // 检查取消状态
@@ -135,6 +148,8 @@ export class LLMClient {
     // 非空正文增量通过 onTextDelta 通知调用方
     for await (const chunk of stream) {
       signal?.throwIfAborted();
+      const chunkUsage = normalizeUsage(chunk.usage);
+      if (chunkUsage) finalUsage = chunkUsage;
       const { contentDelta, toolCallDeltas } = accumulator.append(chunk);
       if (contentDelta) onTextDelta?.(contentDelta);
       for (const delta of toolCallDeltas) {
@@ -147,7 +162,13 @@ export class LLMClient {
     // 流消费结束后再次检查取消状态
     signal?.throwIfAborted();
 
+    const message = accumulator.finalize();
+    if (finalUsage) {
+      attachMessageUsage(message, finalUsage);
+      onUsage?.(finalUsage);
+    }
+
     // 返回 accumulator.finalize()
-    return accumulator.finalize();
+    return message;
   }
 }

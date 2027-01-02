@@ -1,6 +1,7 @@
 import type { Message } from '../types.js';
 import type { AgentEventHandler } from './agent-events.js';
 import type { ApprovalRequest, ApprovalResponse } from './approval.js';
+import type { RunUsageSummary } from './usage.js';
 
 export interface AgentRunner {
 
@@ -38,6 +39,7 @@ export interface AgentResult {
     messages: Message[];
     iterations?: number;
     toolCalls?: number;
+    usage?: RunUsageSummary;
 }
 
 export type ToolExecutionResult =

@@ -1,4 +1,15 @@
-import type { EvaluationMetadata, EvaluationReport, EvaluationRun, EvaluationSummary } from "./types.js";
+import {
+    aggregateRunUsages,
+    calculateCost,
+    type RunUsageSummary,
+} from "../core/usage.js";
+import type {
+    EvaluationMetadata,
+    EvaluationReport,
+    EvaluationReportOptions,
+    EvaluationRun,
+    EvaluationSummary,
+} from "./types.js";
 
 export function summarizeEvaluationRuns(
     runs: readonly EvaluationRun[],
@@ -43,19 +54,34 @@ export function summarizeEvaluationRuns(
     }
 }
 
+export function summarizeEvaluationUsage(
+    runs: readonly EvaluationRun[],
+): RunUsageSummary {
+    const completedUsages = runs
+        .filter(run => run.result.status === 'completed')
+        .map(run => run.result.status === 'completed' ? run.result.output.usage : undefined);
+
+    return aggregateRunUsages(completedUsages);
+}
+
 export function createEvaluationReport(
     metadata: EvaluationMetadata,
     runs: readonly EvaluationRun[],
+    options: EvaluationReportOptions = {},
 ): EvaluationReport {
 
     const data = structuredClone(metadata);
     const runsData = structuredClone([...runs]);
     const result = summarizeEvaluationRuns(runsData);
+    const usage = summarizeEvaluationUsage(runsData);
+    const cost = calculateCost(usage, options.pricing);
 
     return {
         metadata: data,
         runs: runsData,
-        summary: result
+        summary: result,
+        usage,
+        cost,
     }
 }
 

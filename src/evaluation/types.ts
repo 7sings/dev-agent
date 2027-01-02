@@ -1,4 +1,5 @@
 import type { AgentResult } from '../core/agent.js';
+import type { CostSummary, ModelPricing, RunUsageSummary } from '../core/usage.js';
 import type { Message } from '../types.js';
 
 export type CheckVerdict =
@@ -98,8 +99,16 @@ export interface EvaluationMetadata {
     codeVersion: string;
 }
 
+export interface EvaluationReportOptions {
+    pricing?: ModelPricing;
+}
+
 export interface EvaluationReport {
     metadata: EvaluationMetadata;
     runs: EvaluationRun[];
     summary: EvaluationSummary;
+    /** 供应商实际用量与启发式估算分列；缺失值保留为 null */
+    usage?: RunUsageSummary;
+    /** 仅在提供已知模型单价且实际用量完整时折算，否则为 null */
+    cost?: CostSummary | null;
 }

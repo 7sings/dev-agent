@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from './agent-events.js';
+import {
+    summarizeUsageRecords,
+    type RunUsageSummary,
+    type UsageRecord,
+} from './usage.js';
 
 export interface ModelAttemptTrace {
     readonly attempt: number;
@@ -65,6 +70,7 @@ export interface TraceSummary {
     readonly approvalRounds: number;
     readonly firstToolDeltaMs: number | null;
     readonly firstVisibleLineMs: number | null;
+    readonly usage?: RunUsageSummary;
 }
 
 export interface AgentTraceSnapshot {
@@ -149,6 +155,7 @@ export class RunTrace {
 
     private readonly models: MutableModelSpan[] = [];
     private currentModel?: MutableModelSpan;
+    private readonly usageRecords: UsageRecord[] = [];
     private readonly tools: MutableToolSpan[] = [];
     private readonly pendingTools = new Map<string, MutableToolSpan>();
     private readonly approvals: MutableApprovalSpan[] = [];
@@ -255,6 +262,10 @@ export class RunTrace {
                     model.firstToolDeltaMs = attempt.firstToolDeltaMs;
                     model.firstVisibleLineMs = attempt.firstVisibleLineMs;
                 }
+                this.usageRecords.push({
+                    usage: event.usage ?? null,
+                    estimatedInputTokens: event.estimatedInputTokens ?? null,
+                });
                 this.currentModel = undefined;
                 break;
             }
@@ -383,6 +394,10 @@ export class RunTrace {
             }
         }
 
+        const hasUsage = this.usageRecords.some(
+            record => record.usage !== null || record.estimatedInputTokens !== null,
+        );
+
         const summary: TraceSummary = {
             traceId: this.traceId,
             totalDurationMs,
@@ -396,6 +411,7 @@ export class RunTrace {
             approvalRounds: this.approvals.length,
             firstToolDeltaMs,
             firstVisibleLineMs,
+            ...(hasUsage ? { usage: summarizeUsageRecords(this.usageRecords) } : {}),
         };
 
         return structuredClone({
@@ -420,6 +436,12 @@ function fmtMs(value: number | null | undefined): string {
 export function formatTraceSummary(snapshot: AgentTraceSnapshot): string {
     const { summary } = snapshot;
     const shortId = summary.traceId.slice(0, 8);
+    const usagePart = summary.usage
+        ? ` | tokens(in=${summary.usage.promptTokens ?? '-'}, ` +
+          `out=${summary.usage.completionTokens ?? '-'}, ` +
+          `total=${summary.usage.totalTokens ?? '-'}, ` +
+          `estIn=${summary.usage.estimatedInputTokens ?? '-'})`
+        : '';
     return (
         `[Trace ${shortId}] ` +
         `total=${fmtMs(summary.totalDurationMs)} ` +
@@ -430,6 +452,7 @@ export function formatTraceSummary(snapshot: AgentTraceSnapshot): string {
         `firstArg=${fmtMs(summary.firstToolDeltaMs)}, ` +
         `firstLine=${fmtMs(summary.firstVisibleLineMs)} | ` +
         `models=${summary.modelCalls} (retries=${summary.retryCount}), ` +
-        `tools=${summary.toolCalls}, approvals=${summary.approvalRounds}`
+        `tools=${summary.toolCalls}, approvals=${summary.approvalRounds}` +
+        usagePart
     );
 }

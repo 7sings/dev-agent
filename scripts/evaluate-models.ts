@@ -25,6 +25,7 @@ import { LLMClient } from '../src/core/llm.js';
 import { GraphAgentRuntime } from '../src/core/graph-agent.js';
 import { buildSystemPrompt } from '../src/core/system-prompt.js';
 import type { AgentRunner } from '../src/core/agent.js';
+import { formatCost } from '../src/core/usage.js';
 
 import { createEvaluationCases } from '../src/evaluation/dataset.js';
 import { runEvaluationSuite } from '../src/evaluation/runner.js';
@@ -161,6 +162,22 @@ function printModelRuns(model: string, runs: readonly EvaluationRun[]): void {
             toolCalls:
                 result.status === 'completed'
                     ? result.output.toolCalls ?? null
+                    : null,
+            promptTokens:
+                result.status === 'completed'
+                    ? result.output.usage?.promptTokens ?? null
+                    : null,
+            completionTokens:
+                result.status === 'completed'
+                    ? result.output.usage?.completionTokens ?? null
+                    : null,
+            totalTokens:
+                result.status === 'completed'
+                    ? result.output.usage?.totalTokens ?? null
+                    : null,
+            estInputTokens:
+                result.status === 'completed'
+                    ? result.output.usage?.estimatedInputTokens ?? null
                     : null,
             durationMs: Math.round(durationMs),
         })),
@@ -354,6 +371,11 @@ function printComparison(
                 averageScore: formatScore(summary.averageScore),
                 averageDurationMs: formatDuration(summary.averageDurationMs),
                 totalDurationMs: formatDuration(summary.totalDurationMs),
+                promptTokens: report.usage?.promptTokens ?? null,
+                completionTokens: report.usage?.completionTokens ?? null,
+                totalTokens: report.usage?.totalTokens ?? null,
+                estInputTokens: report.usage?.estimatedInputTokens ?? null,
+                cost: formatCost(report.cost),
                 report: reportPath,
             };
         }),
