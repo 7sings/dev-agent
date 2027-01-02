@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度 · [Day28-D 综合交付](docs/learning/day28.md) 已通过离线验收，真实模型自主改码待验证。** CLI 默认只读，`--allow-write` 可逐项审批创建和编辑。正文和分片返回的新文件代码可流式显示。编辑 Diff 和正式审批等待完整参数。写入模式用 `/edits` 查看修改历史，支持 `/undo` 和 `/rollback <ID>`。
+**当前进度 · [Day28-D 综合交付](docs/learning/day28.md) 已通过离线验收，真实模型自主改码待验证。** CLI 初始配置只读，`fileAccess` 或 `--allow-write` 可逐项审批创建和编辑。正文和分片返回的新文件代码可流式显示。编辑 Diff 和正式审批等待完整参数。写入模式用 `/edits` 查看修改历史，支持 `/undo` 和 `/rollback <ID>`。
 
 ## 功能
 
@@ -69,7 +69,7 @@
 - [ ] Skills 并发刷新控制、文件系统竞态防护、显式信任管理
 - [ ] 语义工具检索正式接入、MCP 懒加载及运行时 Plugin 注册/卸载
 - [ ] 持久化 Subagent 任务编排
-- [ ] 代码语义检索 Tool 正式接入（已有 experiment 分支实验）、混合检索与更广泛评测
+- [ ] 混合检索与更广泛评测（CLI 已支持可选代码语义检索）
 - [x] Graph 默认迁移与 Legacy 退役（行为契约与真实评测已验收）
 - [ ] 更广泛的分类评测、关键安全门槛、LLM-as-a-Judge 与实际 Usage
 - [ ] Tracing 与可观测性
@@ -328,7 +328,7 @@ flowchart TD
     Tools --> SafePath["SafePath（文件工具）"]
 ```
 
-### RAG Retrieval（独立原型）
+### RAG Retrieval（CLI 可选）
 
 Retriever 注入 EmbeddingProvider 与 VectorStore：文档切分并过滤空白 Chunk，批量向量化后原子 add；通用 `retrieveChunks<T>()` 复用查询向量化与归一化点积 Top-K，保留 CodeChunk 文件及行号元数据。Map 内存索引支持文档删除、整文档原子替换与独立数据导出；磁盘快照用于恢复内存索引，主线尚未接入 Agent Runtime、生产 search_tools 或自动上下文注入；只读 semantic_search_code 在 experiment 分支试验。
 
@@ -522,6 +522,42 @@ dev-agent
 输入 `/model` 重读模型列表，按序号或名称选择，回车取消。也可直接输入 `/model pro` 或 `/model 2`。成功选择后主 Agent 和 Reviewer 一起切换，开启空白会话，保留磁盘上的编辑历史。无效选择保持原会话。切换不会改写文件，长期默认值请改 `defaultModel`。其他设置与环境变量需重启生效。
 
 同时提供 `LLM_API_KEY`、`LLM_BASE_URL` 和 `LLM_MODEL` 时，CLI 以独立的 `env` 配置优先启动，支持 `LLM_THINKING`。仅设置其中一部分不会覆盖文件中的模型。环境变量 `AGENT_MAX_ITERATIONS`、`AGENT_TRACE`、`AGENT_AUTO_REVIEW` 优先于对应文件设置。
+
+### 启动配置与权限
+
+`dev-agent --print-default-config` 输出完整 JSONC 模板，不读取已有密钥。老配置缺少的字段自动采用默认值，不改写文件。要在当前目录允许审批写入并启用本地向量检索，在现有配置的根对象中加入以下字段，保留原有 models 和 defaultModel：
+
+```jsonc
+{
+  "workspace": ".",
+  "fileAccess": "write",
+  "rag": {
+    "enabled": true,
+    "directory": "src",
+    "baseURL": "http://127.0.0.1:11434/v1",
+    "model": "bge-m3",
+    "apiKey": "ollama",
+    "topK": 3
+  }
+}
+```
+
+| 配置 | 默认值 | 临时覆盖与说明 |
+| --- | --- | --- |
+| workspace | "." | --workspace 指定目录，相对路径按启动位置解析 |
+| fileAccess | "read" | --read-only 只读，--allow-create-file 仅增加新建权限，--allow-write 允许新建和编辑。对应 read、create、write，写入始终逐项审批 |
+| rag.enabled | false | --rag、--no-rag 优先于 RAG_EXPERIMENT=1 或 0，再回退到配置 |
+| rag.rebuild | false | --rebuild 本次开启检索并跳过缓存恢复 |
+| rag.modelId | 空字符串 | RAG_MODEL_ID 可覆盖，用于区分同名模型的不同版本 |
+| maxIterations / maxRepeatedToolCalls | 20 / 2 | 主任务最大轮次与相同参数调用限制 |
+| llmTimeoutMs / llmMaxRetries | 180000 / 2 | 单次模型请求超时与重试次数 |
+| toolTimeoutMs / maxToolConcurrency | 10000 / 4 | 工具超时与只读工具并发上限 |
+| reserveFinalIteration / noColor | false / false | 预留最后一轮收尾、关闭彩色显示 |
+| context | 见模板 | 上下文窗口、输出预留、安全余量、常态及压缩后的工具输出长度 |
+
+向量检索需要兼容 OpenAI Embeddings 的服务。本机 Ollama 可先运行 `ollama pull bge-m3`。启用后会把指定目录下符合过滤规则的源码和检索词发给该服务，使用远程地址前请确认允许传输这些内容。rag.apiKey 可引用环境变量。directory 必须位于工作区内，默认 src，可用 "." 指定整个工作区。索引失败仍可使用关键词搜索。
+
+启动时建立索引，每次语义检索前增量更新。rag.cache 默认开启，含代码片段的快照按工作区、目录、模型和分块配置隔离存放在 `~/.dev-agent/indexes/`。关闭缓存会停止读写，不会删除已有快照。rag.timeoutMs 为启动建索引的超时，运行中查询受 toolTimeoutMs 限制。分块使用 chunkSize 和 overlap，扫描受 maxFiles、maxFileSize、maxTotalBytes 限制，文件大小以字节计。流式输出固定开启，运行时只支持 Graph。
 
 ### 1. 安装依赖（源码开发）
 
@@ -1042,7 +1078,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 
 ## 当前局限
 
-- RAG 主线仍为独立原型，语义 Tool 仅 experiment，支持 JSON 快照恢复到线性扫描内存索引；快照指纹仅比较调用方提供的模型 ID 与切分配置，不自动核验模型权重版本，未绑定实例的仓库/模型身份。rename 原子替换不保证断电持久性，无 fsync、多进程锁、向量拆批、完整 gitignore、严格文件系统原子快照/安全沙箱或生产工具接入。快照含源码与向量，仅适合可信本地缓存（`.cache/` 已忽略）；评测样本小，Playground 可能影响排序，精确符号仍宜结合 ripgrep。
+- 代码语义检索可通过 rag.enabled 启用，支持 JSON 快照恢复到线性扫描内存索引；快照指纹仅比较调用方提供的模型 ID 与切分配置，不自动核验模型权重版本，未绑定实例的仓库/模型身份。rename 原子替换不保证断电持久性，无 fsync、多进程锁、向量拆批、完整 gitignore、严格文件系统原子快照/安全沙箱或生产工具接入。快照含源码与向量，仅适合可信本地缓存（`.cache/` 已忽略）；评测样本小，Playground 可能影响排序，精确符号仍宜结合 ripgrep。
 
 - 工具发现已支持多关键词评分，但短词/常见词可能激活无关工具、跨语言语义仍不足；Day21 真实样本发现次数下降但任务耗尽。更系统的召回/精度与完成率评测、阈值、LLM 或 Embedding 检索、停止策略待研究。
 - Plugin 启动时连接并注册全部启用 MCP；尚无懒连接、运行时注册/卸载、tools/list_changed 同步或显式信任审批。路径校验和回滚不是 OS 沙箱或外部事务；激活集合不是授权边界。完整工具结果仍可能膨胀或暴露敏感 URL 参数，模型可见正文已有两级预算，原始执行/存储预算、脱敏和日志分级待补。
