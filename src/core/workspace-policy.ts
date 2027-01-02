@@ -11,6 +11,7 @@ const BLOCKED_FILES = new Set([
     'secrets.json',
     'service-account.json',
     '.env',
+    'dev-agent.jsonc',
 ]);
 const BLOCKED_PREFIXES = ['.env.'];
 const BLOCKED_SUFFIXES = ['.pem', '.key'];

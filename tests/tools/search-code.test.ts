@@ -44,7 +44,8 @@ describe('searchCodeParameters and buildRipgrepArgs', () => {
             '--iglob', '!.git', '--iglob', '!node_modules',
             '--iglob', '!.npmrc', '--iglob', '!.netrc', '--iglob', '!.git-credentials',
             '--iglob', '!credentials.json', '--iglob', '!secrets.json',
-            '--iglob', '!service-account.json', '--iglob', '!.env', '--iglob', '!.env.*',
+            '--iglob', '!service-account.json', '--iglob', '!.env',
+            '--iglob', '!dev-agent.jsonc', '--iglob', '!.env.*',
             '--iglob', '!*.pem', '--iglob', '!*.key',
             '--', '--follow', path,
         ]);

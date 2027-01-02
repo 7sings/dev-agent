@@ -1,4 +1,4 @@
-// index.ts
+#!/usr/bin/env node
 
 import { config as loadEnv } from 'dotenv';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +37,7 @@ import { ReviewBatch, displayReview } from './cli/review.js';
 import { runRollbackCommand } from './cli/rollback.js';
 import { createFilePreviewRenderer } from './cli/file-preview-renderer.js';
 import type { AgentEventHandler } from './core/agent-events';
-import { parseThinkingEnv } from './core/reasoning.js';
+import { configPath, loadConfig, resolveModel, selectProfile, type Profile } from './cli/config.js';
 import { createRunTrace, formatTraceSummary, type AgentTraceSnapshot } from './core/trace.js';
 import { createWorkspaceToolOptions, resolveFileToolOptions } from './cli/workspace.js';
 import { createAssistantRenderer, formatReadHistory } from './cli/assistant-renderer.js';
@@ -45,8 +45,13 @@ import { askApprovals, escapeTerminalField, escapeTerminalText } from './cli/app
 
 // 工具访问用户指定的工作区，宿主配置始终从 Agent 自己的目录加载。
 const agentRoot = fileURLToPath(new URL('../', import.meta.url));
-loadEnv({ path: resolve(agentRoot, '.env'), quiet: true });
-const maxIterations = Number(process.env.AGENT_MAX_ITERATIONS ?? 20);
+const sourceMode = import.meta.url.endsWith('/src/index.ts');
+if (sourceMode) loadEnv({ path: resolve(agentRoot, '.env'), quiet: true });
+const settings = await loadConfig().catch(error => {
+  console.error(`无法加载 ${configPath}，${escapeTerminalField(error.message)}`);
+  process.exit(1);
+});
+const maxIterations = Number(process.env.AGENT_MAX_ITERATIONS ?? settings.maxIterations);
 if (!Number.isSafeInteger(maxIterations) || maxIterations <= 0 || !Number.isSafeInteger(maxIterations * 6 + 5)) {
   throw new Error('AGENT_MAX_ITERATIONS 必须是有效的正整数，且不能超过 Graph 递归上限。');
 }
@@ -58,29 +63,19 @@ console.log(`[Workspace] ${escapeTerminalField(fileOptions.workspace.root)}`);
 console.log(artifactRoot ? '[create_file] 需逐项审批' : '[create_file] 未启用');
 console.log(toolOptions.mode === 'write' ? '[edit_file] 需逐项审批' : '[edit_file] 未启用');
 
-const thinking = parseThinkingEnv(process.env.LLM_THINKING);
-if (thinking) {
-  console.log(`[LLM] thinking: ${thinking.type}`);
-}
-
-const llm = new LLMClient({
-  apiKey: process.env.LLM_API_KEY!,
-  baseURL: process.env.LLM_BASE_URL!,
-  model: process.env.LLM_MODEL!,
-  ...(thinking ? { thinking } : {}),
-});
-
 const mcpManager = new McpManager(agentRoot);
 const pluginManager = new PluginManager(agentRoot);
 
 try {
-  await mcpManager.initialize(
+  if (sourceMode) await mcpManager.initialize(
     resolve(agentRoot, 'mcp.json'),
     registry
   );
 
   const skills = new SkillRegistry();
-  const { enabledPlugins } = await loadPluginConfig(resolve(agentRoot, 'plugins.json'));
+  const { enabledPlugins } = sourceMode
+    ? await loadPluginConfig(resolve(agentRoot, 'plugins.json'))
+    : { enabledPlugins: [] };
   let plugins: PluginInfo[] = [];
   if (enabledPlugins.length) {
     const pluginMap = await discoverPlugins(resolve(agentRoot, 'plugins'));
@@ -121,7 +116,6 @@ try {
     throw new Error(`Invalid AGENT_RUNTIME: ${runtimeMode}`);
   }
 
-  const agent = new GraphAgentRuntime(llm, registry, contextManager, artifactRoot);
   console.log(`[Runtime] ${runtimeMode}`);
 
   const basePrompt = ['你是一个专业的前端研发助手。',
@@ -139,14 +133,20 @@ try {
     '当前提供的工具不一定是全部可用工具。',
     '如果当前工具无法满足任务需求，优先使用 search_tools 搜索相关工具，发现的新工具将在下一轮可用。',].join('\n');
 
-  const systemPrompt = buildSystemPrompt(basePrompt, skills.list());
-  const session = new ChatSession(
-    llm,
-    systemPrompt,
-    agent,
-    contextManager
-  );
+  function startSession(profile: Profile) {
+    const config = resolveModel(profile);
+    if (!config) {
+      console.log(`请在 ${configPath} 配置 ${profile.name} 的 apiKey 或设置对应的环境变量。修改文件后输入 /model。`);
+      return;
+    }
+    const llm = new LLMClient(config);
+    const agent = new GraphAgentRuntime(llm, registry, contextManager, artifactRoot);
+    const session = new ChatSession(llm, buildSystemPrompt(basePrompt, skills.list()), agent, contextManager);
+    console.log(`[Model] ${profile.name} · ${escapeTerminalField(config.model)}`);
+    return { name: profile.name, llm, session };
+  }
 
+  let active = startSession(selectProfile(settings.models, settings.defaultModel)!);
   const rl = createInterface({
     input: stdin,
     output: stdout,
@@ -181,27 +181,52 @@ try {
 
 
     });
-    const autoReview = process.env.AGENT_AUTO_REVIEW === '1';
+    const autoReview = process.env.AGENT_AUTO_REVIEW === undefined ? settings.autoReview : process.env.AGENT_AUTO_REVIEW === '1';
     let recent: { path: string }[] = [];
-    const showTrace = process.env.AGENT_TRACE === '1';
+    const showTrace = process.env.AGENT_TRACE === undefined ? settings.trace : process.env.AGENT_TRACE === '1';
     let lastTrace: AgentTraceSnapshot | undefined;
     // 打印欢迎信息
-    stdout.write('欢迎使用前端研发助手，请输入你的问题，输入 "/exit" 退出。\n');
+    stdout.write('欢迎使用前端研发助手，输入 /model 选择模型，输入 "/exit" 退出。\n');
     // 循环读取用户输入
     try {
       while (!shutdownController.signal.aborted) {
         const input = (await rl.question('> ', { signal: shutdownController.signal })).trim();
         const command = input.toLowerCase();
-        // 处理特殊命令
-        if (/^\/review(?:\s|$)/.test(command)) {
-          const path = input.slice('/review'.length).trim();
-          currentController = new AbortController();
+        if (/^\/model(?:\s|$)/.test(command)) {
           try {
-            await displayReview(llm, fileOptions.workspace, path ? [{ path }] : recent, currentController.signal);
-          } finally {
-            currentController = undefined;
+            const { models } = await loadConfig();
+            let choice = input.slice('/model'.length).trim();
+            if (!choice) {
+              models.forEach((m, i) => console.log(
+                `${active?.name === m.name ? '*' : ' '} ${i + 1}. ${m.name} · ${escapeTerminalField(m.model)}` +
+                (resolveModel(m) ? '' : ' [缺少 API Key]'),
+              ));
+              choice = (await rl.question('选择序号或名称（开启新会话，回车取消）> ', {
+                signal: shutdownController.signal,
+              })).trim();
+            }
+            if (!choice) continue;
+            const profile = selectProfile(models, choice);
+            if (!profile) {
+              console.log('未知模型，请输入 /model 查看列表。');
+              continue;
+            }
+            const next = startSession(profile);
+            if (next) {
+              active = next;
+              recent = [];
+              lastTrace = undefined;
+              console.log('已开启新会话。');
+            }
+          } catch (error) {
+            if (shutdownController.signal.aborted) throw error;
+            console.error(`请检查 ${configPath}，当前会话保持不变。`);
           }
           continue;
+        }
+        if (command === '/exit') {
+          stdout.write('再见！\n');
+          return;
         }
         if (/^\/(undo|rollback)(?:\s|$)/.test(command)) {
           currentController = new AbortController();
@@ -236,10 +261,23 @@ try {
           }
           continue;
         }
+        if (!active) {
+          console.log(`请配置 ${configPath} 并输入 /model 选择模型。`);
+          continue;
+        }
+        const { llm, session } = active;
+        // 处理特殊命令
+        if (/^\/review(?:\s|$)/.test(command)) {
+          const path = input.slice('/review'.length).trim();
+          currentController = new AbortController();
+          try {
+            await displayReview(llm, fileOptions.workspace, path ? [{ path }] : recent, currentController.signal);
+          } finally {
+            currentController = undefined;
+          }
+          continue;
+        }
         switch (command) {
-          case '/exit':
-            stdout.write('再见！\n');
-            return;
           case '/clear':
             session.clear();
             recent = [];
@@ -392,7 +430,7 @@ try {
                 signal: currentController.signal,
                 maxIterations,
                 maxRepeatedToolCalls: 2,
-                llmTimeoutMs: 180_000,
+                llmTimeoutMs: settings.llmTimeoutMs,
                 initialActiveTools,
                 onEvent,
                 onApproval: (request, signal) => {

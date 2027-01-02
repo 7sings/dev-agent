@@ -485,9 +485,47 @@ sequenceDiagram
 
 ## 快速开始
 
-### 1. 安装依赖
+### 全局 CLI
 
-终端 Diff 的显示宽度计算依赖 Node.js 22 或更高版本，建议使用 Node.js 24。
+使用 Node.js 24+，代码搜索还需要系统安装 ripgrep（`rg`）。确认 npm 上的包来自本仓库并已发布后，可用 `npm install -g dev-agent` 安装。发布前可在本仓库根目录安装本地打包版本：
+
+```bash
+npm ci
+npm install -g "./$(npm pack --silent)"
+cd /path/to/project
+dev-agent
+```
+
+默认以当前目录为工作区，只读。需要写入时用 `dev-agent --allow-write`，每次写入单独审批。全局版不加载工作区的 .env、mcp.json 或 plugins.json，不启动开发用的示例服务器。用户 Skill 仍从 `~/.dev-agent/skills/` 加载。
+
+首次启动自动创建 `~/dev-agent.jsonc`（Unix 权限 0600），已有文件不会被覆盖。默认有 flash 和 pro 两个配置。可在启动前设置 `DEEPSEEK_API_KEY`，或在文件中将整个占位符替换成密钥。不要提交或分享含密钥的配置。以下是单模型示例，其他 OpenAI Chat Completions 兼容模型按相同格式加入数组：
+
+```jsonc
+{
+  "defaultModel": "flash",
+  "models": [
+    {
+      "name": "flash",
+      "baseURL": "https://api.deepseek.com",
+      "model": "deepseek-v4-flash",
+      "apiKey": "${DEEPSEEK_API_KEY}"
+      // 可选字段 thinking 可设为 "enabled" 或 "disabled"，仅用于支持此参数的模型
+    }
+  ],
+  "maxIterations": 20,
+  "llmTimeoutMs": 180000,
+  "trace": false,
+  "autoReview": false
+}
+```
+
+输入 `/model` 重读模型列表，按序号或名称选择，回车取消。也可直接输入 `/model pro` 或 `/model 2`。成功选择后主 Agent 和 Reviewer 一起切换，开启空白会话，保留磁盘上的编辑历史。无效选择保持原会话。切换不会改写文件，长期默认值请改 `defaultModel`。其他设置与环境变量需重启生效。
+
+同时提供 `LLM_API_KEY`、`LLM_BASE_URL` 和 `LLM_MODEL` 时，CLI 以独立的 `env` 配置优先启动，支持 `LLM_THINKING`。仅设置其中一部分不会覆盖文件中的模型。环境变量 `AGENT_MAX_ITERATIONS`、`AGENT_TRACE`、`AGENT_AUTO_REVIEW` 优先于对应文件设置。
+
+### 1. 安装依赖（源码开发）
+
+使用 Node.js 24 或更高版本。
 
 ```bash
 npm install
@@ -684,6 +722,7 @@ npx tsc --noEmit
 | /review src/index.ts | 按工作区相对路径审查当前文件，只读模式可用 |
 | /skills | 查看当前注册的 Skill 数量、名称和描述 |
 | /skills refresh | 重新扫描上一次成功的目录配置，成功后同步 System Prompt；失败继续交互 |
+| /model [名称或序号] | 查看模型或切换并开启新会话 |
 | /clear | 清空会话历史，保留 System Prompt |
 | /exit | 退出程序 |
 | Ctrl+C（执行中） | 取消当前任务，保留已提交历史并继续交互 |
