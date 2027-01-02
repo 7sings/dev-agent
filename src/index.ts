@@ -33,6 +33,7 @@ import {
 import { loadPluginConfig } from './plugins/config';
 import type { PluginInfo } from './plugins/manifest';
 
+import { ReviewBatch, displayReview } from './cli/review.js';
 import { runRollbackCommand } from './cli/rollback.js';
 import { createFilePreviewRenderer } from './cli/file-preview-renderer.js';
 import type { AgentEventHandler } from './core/agent-events';
@@ -180,6 +181,8 @@ try {
 
 
     });
+    const autoReview = process.env.AGENT_AUTO_REVIEW === '1';
+    let recent: { path: string }[] = [];
     const showTrace = process.env.AGENT_TRACE === '1';
     let lastTrace: AgentTraceSnapshot | undefined;
     // 打印欢迎信息
@@ -190,6 +193,16 @@ try {
         const input = (await rl.question('> ', { signal: shutdownController.signal })).trim();
         const command = input.toLowerCase();
         // 处理特殊命令
+        if (/^\/review(?:\s|$)/.test(command)) {
+          const path = input.slice('/review'.length).trim();
+          currentController = new AbortController();
+          try {
+            await displayReview(llm, fileOptions.workspace, path ? [{ path }] : recent, currentController.signal);
+          } finally {
+            currentController = undefined;
+          }
+          continue;
+        }
         if (/^\/(undo|rollback)(?:\s|$)/.test(command)) {
           currentController = new AbortController();
           try {
@@ -229,6 +242,7 @@ try {
             return;
           case '/clear':
             session.clear();
+            recent = [];
             stdout.write('会话已清空。\n');
             continue;
           case '/history': {
@@ -299,6 +313,8 @@ try {
             const renderer = await createAssistantRenderer();
             const files = await createFilePreviewRenderer();
             const trace = createRunTrace();
+            const reviewBatch = new ReviewBatch(fileOptions.workspace);
+            let completed = false;
             let hasPrintedText = false;
             let lineOpen = false;
             let reasoningOpen = false;
@@ -311,6 +327,7 @@ try {
             };
 
             const onEvent: AgentEventHandler = event => {
+              reviewBatch.record(event);
               trace.recordEvent(event);
               const preview = files.handle(event);
               if (preview) {
@@ -378,8 +395,12 @@ try {
                 llmTimeoutMs: 180_000,
                 initialActiveTools,
                 onEvent,
-                onApproval: (request, signal) => askApprovals(request, rl, signal, { isStreamed: files.isStreamed }),
+                onApproval: (request, signal) => {
+                  reviewBatch.track(request);
+                  return askApprovals(request, rl, signal, { isStreamed: files.isStreamed });
+                },
               });
+              completed = true;
               if (!hasPrintedText) {
                 stdout.write(`助手: ${renderer.write(res) + renderer.end()}\n`);
               }
@@ -401,6 +422,11 @@ try {
               lastTrace = trace.finish();
               if (showTrace) {
                 stdout.write(formatTraceSummary(lastTrace) + '\n');
+              }
+              const targets = reviewBatch.targets();
+              if (targets.length) recent = targets.map(({ path }) => ({ path }));
+              if (completed && autoReview && targets.length && !currentController.signal.aborted) {
+                await displayReview(llm, fileOptions.workspace, targets, currentController.signal);
               }
               currentController = undefined;
             }
