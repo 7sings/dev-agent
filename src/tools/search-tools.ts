@@ -75,6 +75,7 @@ export function createSearchToolsTool(
         }),
 
         permission: 'allow',
+        readOnly: true,
 
 
         async execute(args, { signal } = {}) {

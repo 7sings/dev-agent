@@ -186,6 +186,7 @@ export function createSearchCodeTool(workspace?: Workspace) {
             ? searchCodeParameters.extend({ path: searchPath.default('.') })
             : searchCodeParameters,
         permission: 'allow',
+        readOnly: true,
 
         async execute(args, { signal } = {}): Promise<SearchCodeResult> {
             signal?.throwIfAborted();

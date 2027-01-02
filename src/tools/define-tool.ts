@@ -13,6 +13,8 @@ export interface ToolDefinition<
 
     permission?: ToolPermission;
 
+    readOnly?: boolean;
+
     execute(
         args: z.output<TSchema>,
         context?: ToolExecutionContext
@@ -24,7 +26,7 @@ export function defineTool<
 >(
     definition: ToolDefinition<TSchema>
 ): Tool {
-    const { name, description, parameters, permission } = definition;
+    const { name, description, parameters, permission, readOnly } = definition;
 
     // 将 Zod Schema 转换为 JSON Schema
     // 注意使用 io: 'input'
@@ -48,6 +50,7 @@ export function defineTool<
         name,
         schema,
         permission,
+        ...(readOnly ? { readOnly } : {}),
         async execute(args: unknown, context?: ToolExecutionContext) {
             context?.signal?.throwIfAborted();
             const safeArgs = parameters.parse(args);

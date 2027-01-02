@@ -64,6 +64,14 @@ import { ActiveToolSet } from '../tools/active-tool-set.js';
 import type { AgentEventHandler } from './agent-events.js';
 import { prepareMessagesForModel } from './reasoning.js';
 import {
+    buildToolCallSignature,
+    checkDuplicateToolCall,
+    reduceToolCallCounts,
+    runWithConcurrency,
+    type ToolCallCounts,
+    type ToolCallCountsUpdate,
+} from './loop-detector.js';
+import {
     summarizeUsageRecords,
     type TokenUsage,
     type UsageRecord,
@@ -80,6 +88,8 @@ const RuntimeContextSchema = z.object({
     llmTimeoutMs: z.number().int().positive(),
     llmMaxRetries: z.number().int().nonnegative(),
     toolTimeoutMs: z.number().int().positive(),
+    maxToolConcurrency: z.number().int().positive(),
+    maxRepeatedToolCalls: z.number().int().positive().optional(),
     policyContext: z.custom<ToolPolicyContext>(),
     artifactRoot: z.string().optional(),
     approvalAdapters: z.custom<ApprovalAdapterRegistry>().optional(),
@@ -180,6 +190,15 @@ const AgentState = new StateSchema({
     ).default(() => ({})),
 
     directToolCallIds: z.array(z.string()).default(() => []),
+
+    // 记录工具调用规范化签名次数，用于检测重复工具调用循环；有写入变更时重置
+    toolCallCounts: new ReducedValue<ToolCallCounts, ToolCallCountsUpdate>(
+        z.record(z.string(), z.number()).default(() => ({})),
+        {
+            inputSchema: z.custom<ToolCallCountsUpdate>(),
+            reducer: reduceToolCallCounts,
+        },
+    ),
 
     completedToolResults: new ReducedValue<
         ToolResults,
@@ -359,15 +378,19 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             llmTimeoutMs = 60000,
             llmMaxRetries = 2,
             toolTimeoutMs = 10000,
+            maxToolConcurrency = 4,
+            maxRepeatedToolCalls,
         } = options;
 
         const taskId = randomUUID();
-        const taskConfig = {
+        const taskConfig: TaskConfig = {
             taskId,
             llmTimeoutMs,
             llmMaxRetries,
             toolTimeoutMs,
-            artifactRoot: this.artifactRoot
+            maxToolConcurrency,
+            ...(maxRepeatedToolCalls !== undefined ? { maxRepeatedToolCalls } : {}),
+            artifactRoot: this.artifactRoot,
         };
         this.taskConfigs.set(taskId, taskConfig)
         return taskConfig;
@@ -382,6 +405,8 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             llmTimeoutMs,
             llmMaxRetries,
             toolTimeoutMs,
+            maxToolConcurrency,
+            maxRepeatedToolCalls,
             artifactRoot,
         } = taskConfig;
         const approvalAdapters = artifactRoot
@@ -393,6 +418,8 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             llmTimeoutMs,
             llmMaxRetries,
             toolTimeoutMs,
+            maxToolConcurrency,
+            maxRepeatedToolCalls,
             onEvent: options.onEvent,
             policyContext: {
                 deniedTools: new Set<string>(),
@@ -965,14 +992,32 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
 
         const results = new Map<string, ToolMessage>();
 
-        const { policyContext, toolTimeoutMs, onEvent } = context
+        const {
+            policyContext,
+            toolTimeoutMs,
+            maxToolConcurrency,
+            maxRepeatedToolCalls,
+            onEvent,
+        } = context;
+
+        // 本地副本用于同一批内也实时检测重复调用
+        const seenCounts: ToolCallCounts = { ...state.toolCallCounts };
+        const deltaCounts: ToolCallCounts = {};
+
+        type ScheduledCall = {
+            call: ChatCompletionMessageFunctionToolCall;
+            readOnly: boolean;
+        };
+        const parallelCalls: ScheduledCall[] = [];
+        const sequentialCalls: ScheduledCall[] = [];
+
         for (const call of toolCalls) {
             signal?.throwIfAborted();
-            //  跳过不在 directIds 中的调用
+            // 跳过不在 directIds 中的调用
             if (!directIds.has(call.id)) {
                 continue;
             }
-            const { name } = call.function;
+            const { name, arguments: rawArgs } = call.function;
             // 重新查找工具
             const tool = this.registry.get(name);
             if (!tool) {
@@ -1001,6 +1046,44 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 );
                 continue;
             }
+
+            if (maxRepeatedToolCalls !== undefined) {
+                const signature = buildToolCallSignature(name, rawArgs);
+                const check = checkDuplicateToolCall(
+                    seenCounts,
+                    name,
+                    signature,
+                    maxRepeatedToolCalls,
+                );
+                if (check.blocked) {
+                    console.warn(`[LoopDetector] Blocked repeated call: ${name} (#${check.count})`);
+                    results.set(
+                        call.id,
+                        createFailedToolMessage(
+                            call.id,
+                            check.reason ?? `Duplicate tool call detected: "${name}".`,
+                        ),
+                    );
+                    continue;
+                }
+                seenCounts[signature] = check.count;
+                deltaCounts[signature] = (deltaCounts[signature] ?? 0) + 1;
+            }
+
+            const scheduled: ScheduledCall = {
+                call,
+                readOnly: tool.readOnly === true,
+            };
+            if (scheduled.readOnly) {
+                parallelCalls.push(scheduled);
+            } else {
+                sequentialCalls.push(scheduled);
+            }
+        }
+
+        const runOne = async (call: ChatCompletionMessageFunctionToolCall) => {
+            signal?.throwIfAborted();
+            const { name } = call.function;
             onEvent?.({
                 type: 'tool_start',
                 iteration: state.iterations,
@@ -1012,20 +1095,46 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             const toolMessage = await executeToolCall(this.registry, call, {
                 timeoutMs: toolTimeoutMs,
                 signal,
-                activeNames
+                activeNames,
             });
+            const success = isToolMessageSuccess(toolMessage.content);
             onEvent?.({
                 type: 'tool_end',
                 iteration: state.iterations,
                 toolCallId: call.id,
                 toolName: name,
                 source: 'direct',
-                success: isToolMessageSuccess(toolMessage.content),
+                success,
                 durationMs: performance.now() - toolStartedAt,
             });
             signal?.throwIfAborted();
-            // 处理 search_tools 动态发现
-            if (name === 'search_tools') {
+            return { call, toolMessage, success };
+        };
+
+        let mutated = false;
+
+        // 1. 独立只读工具按并发上限并行执行
+        if (parallelCalls.length > 0) {
+            const executed = await runWithConcurrency(
+                parallelCalls,
+                maxToolConcurrency,
+                ({ call }) => runOne(call),
+                signal,
+            );
+            for (const { call, toolMessage } of executed) {
+                if (call.function.name === 'search_tools') {
+                    const discoveryNames = extractDiscoveredToolNames(this.registry, toolMessage.content);
+                    activeToolSet.activate(discoveryNames);
+                }
+                results.set(call.id, toolMessage);
+            }
+        }
+
+        // 2. 非只读直接工具按原始顺序串行执行
+        for (const { call } of sequentialCalls) {
+            const { toolMessage, success } = await runOne(call);
+            if (success) mutated = true;
+            if (call.function.name === 'search_tools') {
                 const discoveryNames = extractDiscoveredToolNames(this.registry, toolMessage.content);
                 activeToolSet.activate(discoveryNames);
             }
@@ -1039,6 +1148,9 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 results: Object.fromEntries(results),
             },
             activeToolNames: activeToolSet.list(),
+            toolCallCounts: mutated
+                ? { type: 'reset' }
+                : { type: 'increment', counts: deltaCounts },
         };
     }
 
@@ -1121,6 +1233,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
             return { pendingApproval, decision };
         });
 
+        let anyApprovedSucceeded = false;
         for (const { pendingApproval, decision } of batch) {
             signal?.throwIfAborted();
 
@@ -1185,13 +1298,15 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                     approval: toExecutionApproval(pendingApproval),
                 },
             );
+            const success = isToolMessageSuccess(toolMessage.content);
+            if (success) anyApprovedSucceeded = true;
             onEvent?.({
                 type: 'tool_end',
                 iteration: state.iterations,
                 toolCallId: callId,
                 toolName,
                 source: 'approved',
-                success: isToolMessageSuccess(toolMessage.content),
+                success,
                 durationMs: performance.now() - toolStartedAt,
             });
             signal?.throwIfAborted();
@@ -1203,6 +1318,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 type: 'merge',
                 results: Object.fromEntries(results),
             },
+            ...(anyApprovedSucceeded ? { toolCallCounts: { type: 'reset' as const } } : {}),
         };
 
     }

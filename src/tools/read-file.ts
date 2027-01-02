@@ -10,7 +10,7 @@ import { resolveSourcePath } from "./source-path.js";
 import { defineTool } from "./define-tool";
 import { sliceLineRange } from '../utils/line-range.js';
 
-const MAX_FILE_SIZE = 64 * 1024;
+export const MAX_READ_FILE_SIZE = 2 * 1024 * 1024;
 export function createReadFileTool(workspace?: Workspace) {
     return defineTool({
         name: 'read_file',
@@ -28,6 +28,7 @@ export function createReadFileTool(workspace?: Workspace) {
                 .describe('Maximum number of lines to read'),
         }),
         permission: 'allow',
+        readOnly: true,
 
         async execute(args, { signal } = {}) {
 
@@ -43,9 +44,9 @@ export function createReadFileTool(workspace?: Workspace) {
             if (!stats.isFile()) {
                 throw new Error(`Path is not a file: ${path}`);
             }
-            // 大于64kb的文件不去读
-            if (stats.size > MAX_FILE_SIZE) {
-                throw new Error('The file is over 64kb, not allowed!');
+            // 大于 2MB 的文件不去读
+            if (stats.size > MAX_READ_FILE_SIZE) {
+                throw new Error('The file is over 2MB, not allowed!');
             }
 
 

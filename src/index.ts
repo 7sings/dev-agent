@@ -340,6 +340,7 @@ try {
               const res = await session.sendWithTools(input, {
                 signal: currentController.signal,
                 maxIterations,
+                maxRepeatedToolCalls: 2,
                 llmTimeoutMs: 180_000,
                 initialActiveTools,
                 onEvent,

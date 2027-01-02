@@ -25,6 +25,12 @@ export interface AgentOptions {
     /** 单次工具执行超时 */
     toolTimeoutMs?: number;
 
+    /** 单轮独立只读工具最大并发数（默认 4） */
+    maxToolConcurrency?: number;
+
+    /** 允许完全相同参数重复调用同一工具的最大次数；超过后拦截并提示模型（默认不拦截） */
+    maxRepeatedToolCalls?: number;
+
     initialActiveTools?: readonly string[];
 
     reserveFinalIteration?: boolean;
@@ -92,5 +98,7 @@ export interface TaskConfig {
     readonly llmTimeoutMs: number;
     readonly llmMaxRetries: number;
     readonly toolTimeoutMs: number;
+    readonly maxToolConcurrency: number;
+    readonly maxRepeatedToolCalls?: number;
     readonly artifactRoot?: string;
 }

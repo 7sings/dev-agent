@@ -141,8 +141,8 @@ describe('readFileTool', () => {
         ).rejects.toThrow('Unsupported file type');
     });
 
-    it('should allow a file of exactly 64 KiB', async () => {
-        const content = 'a'.repeat(64 * 1024);
+    it('should allow a file of exactly 2 MiB', async () => {
+        const content = 'a'.repeat(2 * 1024 * 1024);
 
         await writeFile(
             path.join(workspace.root, 'src/limit.ts'),
@@ -158,17 +158,17 @@ describe('readFileTool', () => {
         });
     });
 
-    it('should reject a file larger than 64 KiB', async () => {
+    it('should reject a file larger than 2 MiB', async () => {
         await writeFile(
             path.join(workspace.root, 'src/large.ts'),
-            'a'.repeat(64 * 1024 + 1)
+            'a'.repeat(2 * 1024 * 1024 + 1)
         );
 
         await expect(
             readFileTool.execute({
                 path: 'src/large.ts',
             })
-        ).rejects.toThrow();
+        ).rejects.toThrow(/2MB/);
     });
 
     it('should reject symbolic links outside src', async () => {

@@ -14,6 +14,9 @@ export interface Tool {
 
     readonly permission?: ToolPermission;
 
+    /** 纯只读、无副作用的工具可标记为 true，供 Runtime 在单轮内安全并发执行 */
+    readonly readOnly?: boolean;
+
     execute(args: unknown, context?: ToolExecutionContext): Promise<unknown>;
 }
 

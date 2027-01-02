@@ -47,6 +47,8 @@ export interface ResolvedAgentOptions {
     llmTimeoutMs: number;
     llmMaxRetries: number;
     toolTimeoutMs: number;
+    maxToolConcurrency: number;
+    maxRepeatedToolCalls?: number;
     signal?: AbortSignal;
     reserveFinalIteration?: boolean;
 
@@ -62,8 +64,18 @@ export function resolveAgentOptions(
     // llmTimeoutMs = 60000
     // llmMaxRetries = 2
     // toolTimeoutMs = 10000
+    // maxToolConcurrency = 4
     // signal
-    const { maxIterations = 10, llmTimeoutMs = 60000, llmMaxRetries = 2, toolTimeoutMs = 10000, signal, reserveFinalIteration = false } = options;
+    const {
+        maxIterations = 10,
+        llmTimeoutMs = 60000,
+        llmMaxRetries = 2,
+        toolTimeoutMs = 10000,
+        maxToolConcurrency = 4,
+        maxRepeatedToolCalls,
+        signal,
+        reserveFinalIteration = false,
+    } = options;
 
 
     // 使用 isPositiveInteger 校验 maxIterations
@@ -98,6 +110,17 @@ export function resolveAgentOptions(
         throw new TypeError('Invalid param reserveFinalIteration type!');
     }
 
+    if (!isPositiveInteger(maxToolConcurrency)) {
+        throw new Error(`Invalid maxToolConcurrency: ${maxToolConcurrency}`);
+    }
+
+    if (
+        maxRepeatedToolCalls !== undefined &&
+        !isPositiveInteger(maxRepeatedToolCalls)
+    ) {
+        throw new Error(`Invalid maxRepeatedToolCalls: ${maxRepeatedToolCalls}`);
+    }
+
 
     // 返回归一化后的配置
     return {
@@ -105,6 +128,8 @@ export function resolveAgentOptions(
         llmMaxRetries,
         llmTimeoutMs,
         toolTimeoutMs,
+        maxToolConcurrency,
+        ...(maxRepeatedToolCalls !== undefined ? { maxRepeatedToolCalls } : {}),
         signal,
         reserveFinalIteration
     }

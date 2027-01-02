@@ -20,6 +20,7 @@ export function createLoadSkillTool(
         }),
 
         permission: 'allow',
+        readOnly: true,
 
 
         async execute(args, { signal } = {}) {
