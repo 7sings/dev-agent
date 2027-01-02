@@ -35,6 +35,7 @@ import type { PluginInfo } from './plugins/manifest';
 
 import { createFilePreviewRenderer } from './cli/file-preview-renderer.js';
 import type { AgentEventHandler } from './core/agent-events';
+import { createRunTrace, formatTraceSummary, type AgentTraceSnapshot } from './core/trace.js';
 import { createWorkspaceToolOptions, resolveFileToolOptions } from './cli/workspace.js';
 import { createAssistantRenderer, formatReadHistory } from './cli/assistant-renderer.js';
 import { askApprovals, escapeTerminalField, escapeTerminalText } from './cli/approval';
@@ -171,6 +172,8 @@ try {
 
 
     });
+    const showTrace = process.env.AGENT_TRACE === '1';
+    let lastTrace: AgentTraceSnapshot | undefined;
     // 打印欢迎信息
     stdout.write('欢迎使用前端研发助手，请输入你的问题，输入 "/exit" 退出。\n');
     // 循环读取用户输入
@@ -241,18 +244,30 @@ try {
 
             continue;
           }
+          case '/trace':
+            stdout.write(
+              lastTrace
+                ? formatTraceSummary(lastTrace) + '\n'
+                : '暂无可查看的 Trace 记录。\n',
+            );
+            continue;
           case '':
             continue;
           default: {
             currentController = new AbortController();
             const renderer = await createAssistantRenderer();
             const files = await createFilePreviewRenderer();
+            const trace = createRunTrace();
             let hasPrintedText = false;
             let lineOpen = false;
 
             const onEvent: AgentEventHandler = event => {
+              trace.recordEvent(event);
               const preview = files.handle(event);
               if (preview) {
+                if (preview.includes('  │ ')) {
+                  trace.recordVisibleLine();
+                }
                 if (lineOpen) {
                   stdout.write(renderer.end() + '\n');
                   lineOpen = false;
@@ -267,6 +282,10 @@ try {
 
                 case 'tool_call_delta':
                 case 'model_retry':
+                case 'tool_start':
+                case 'tool_end':
+                case 'approval_start':
+                case 'approval_end':
                   break;
 
                 case 'text_delta':
@@ -314,6 +333,10 @@ try {
               }
 
             } finally {
+              lastTrace = trace.finish();
+              if (showTrace) {
+                stdout.write(formatTraceSummary(lastTrace) + '\n');
+              }
               currentController = undefined;
             }
           }

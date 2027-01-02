@@ -59,13 +59,40 @@ export class ChatSession {
 
             while (outcome.status === 'interrupted') {
                 const taskId = outcome.taskId;
+                const { approvalRequest } = outcome;
+                const { requestId, pendingApprovalList } = approvalRequest;
+                const approvalCount = pendingApprovalList.length;
+                const approvalStartedAt = performance.now();
+                let approvalEnded = false;
 
                 try {
                     // 检查取消信号
                     signal?.throwIfAborted();
 
+                    agentOptions.onEvent?.({
+                        type: 'approval_start',
+                        taskId,
+                        requestId,
+                        count: approvalCount,
+                    });
+
                     // 调用 onApproval 获取审批结果
-                    const response = await onApproval(outcome.approvalRequest, signal);
+                    const response = await onApproval(approvalRequest, signal);
+                    const approvedCount = response.decisions.filter(
+                        item => item.decision === 'approved',
+                    ).length;
+                    const rejectedCount = response.decisions.length - approvedCount;
+                    approvalEnded = true;
+                    agentOptions.onEvent?.({
+                        type: 'approval_end',
+                        taskId,
+                        requestId,
+                        count: approvalCount,
+                        approvedCount,
+                        rejectedCount,
+                        status: 'completed',
+                        durationMs: performance.now() - approvalStartedAt,
+                    });
                     // 再次检查取消信号
                     signal?.throwIfAborted();
 
@@ -75,6 +102,18 @@ export class ChatSession {
                         onEvent: agentOptions.onEvent,
                     });
                 } catch (error) {
+                    if (!approvalEnded) {
+                        agentOptions.onEvent?.({
+                            type: 'approval_end',
+                            taskId,
+                            requestId,
+                            count: approvalCount,
+                            approvedCount: 0,
+                            rejectedCount: 0,
+                            status: 'aborted',
+                            durationMs: performance.now() - approvalStartedAt,
+                        });
+                    }
                     try {
                         await this.agent.cancelTask(taskId);
                     } catch (cleanupError) {

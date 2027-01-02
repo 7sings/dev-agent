@@ -31,3 +31,9 @@ tests/core/create-file-preview.test.ts 覆盖字符串未闭合、逐字符和�
 实际日志中第 6、7、9 轮均出现创建预览，但未进入审批。原文件名规则拒绝“测评报告.md”，上层只回传通用错误，模型重新生成了报告。现允许汉字，每段限制 255 个 UTF-8 字节，保留原目录、敏感路径和禁止覆盖检查。创建审批准备失败时输出固定原因，不转发异常原文。写入日志省略文件正文，正式审批仍独立展示。
 
 临时目录回归覆盖中文报告批准后写入、拒绝非法路径及日志脱敏。未向真实模型发送报告或日志。
+
+## 27-D · 2027-01-02
+
+扩展 `AgentEvent` 增加 `tool_start` / `tool_end`（区分 `direct` 与 `approved` 执行来源）以及 `approval_start` / `approval_end`（区分 `completed` 与 `aborted` 状态）。新增 `src/core/trace.ts`（`RunTrace`、`createRunTrace`、`formatTraceSummary`），用同一条 `traceId` 关联模型、重试、工具和审批，分开记录首个参数分片、首个可见代码行、收流耗时、审批等待与实际执行耗时，仅保留计数、字节数和时间戳，不保存任何原始参数或正文。
+
+CLI 接入 `RunTrace`，支持 `AGENT_TRACE=1` 自动打印和 `/trace` 命令随时查看上一轮摘要。`tests/core/trace.test.ts` 用可控时钟验证了重试隔离、脱敏与耗时拆分，并用同一组 `create_file` 输入对比了整包与分片回放。

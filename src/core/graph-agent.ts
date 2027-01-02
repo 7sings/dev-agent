@@ -201,6 +201,21 @@ type State = typeof AgentState.State;
 type StateUpdate = typeof AgentState.Update;
 
 
+function isToolMessageSuccess(content: unknown): boolean {
+    if (typeof content !== 'string') return false;
+    try {
+        const parsed: unknown = JSON.parse(content);
+        return (
+            typeof parsed === 'object' &&
+            parsed !== null &&
+            'success' in parsed &&
+            parsed.success === true
+        );
+    } catch {
+        return false;
+    }
+}
+
 function assertFunctionCalls(
     calls: ChatCompletionMessageToolCall[],
     signal?: AbortSignal
@@ -910,7 +925,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
 
         const results = new Map<string, ToolMessage>();
 
-        const { policyContext, toolTimeoutMs } = context
+        const { policyContext, toolTimeoutMs, onEvent } = context
         for (const call of toolCalls) {
             signal?.throwIfAborted();
             //  跳过不在 directIds 中的调用
@@ -946,11 +961,28 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 );
                 continue;
             }
+            onEvent?.({
+                type: 'tool_start',
+                iteration: state.iterations,
+                toolCallId: call.id,
+                toolName: name,
+                source: 'direct',
+            });
+            const toolStartedAt = performance.now();
             const toolMessage = await executeToolCall(this.registry, call, {
                 timeoutMs: toolTimeoutMs,
                 signal,
                 activeNames
-            })
+            });
+            onEvent?.({
+                type: 'tool_end',
+                iteration: state.iterations,
+                toolCallId: call.id,
+                toolName: name,
+                source: 'direct',
+                success: isToolMessageSuccess(toolMessage.content),
+                durationMs: performance.now() - toolStartedAt,
+            });
             signal?.throwIfAborted();
             // 处理 search_tools 动态发现
             if (name === 'search_tools') {
@@ -1094,6 +1126,15 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                     arguments: pendingApproval.canonicalArgs,
                 },
             };
+            const { onEvent } = context;
+            onEvent?.({
+                type: 'tool_start',
+                iteration: state.iterations,
+                toolCallId: callId,
+                toolName,
+                source: 'approved',
+            });
+            const toolStartedAt = performance.now();
             const toolMessage = await executeToolCall(
                 this.registry,
                 toolCall,
@@ -1104,6 +1145,15 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                     approval: toExecutionApproval(pendingApproval),
                 },
             );
+            onEvent?.({
+                type: 'tool_end',
+                iteration: state.iterations,
+                toolCallId: callId,
+                toolName,
+                source: 'approved',
+                success: isToolMessageSuccess(toolMessage.content),
+                durationMs: performance.now() - toolStartedAt,
+            });
             signal?.throwIfAborted();
             results.set(callId, toolMessage);
 

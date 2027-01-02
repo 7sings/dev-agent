@@ -26,6 +26,38 @@ export type AgentEvent =
         type: 'model_end';
         iteration: number;
         hasToolCalls: boolean;
+    }
+    | {
+        type: 'tool_start';
+        iteration: number;
+        toolCallId: string;
+        toolName: string;
+        source: 'direct' | 'approved';
+    }
+    | {
+        type: 'tool_end';
+        iteration: number;
+        toolCallId: string;
+        toolName: string;
+        source: 'direct' | 'approved';
+        success: boolean;
+        durationMs: number;
+    }
+    | {
+        type: 'approval_start';
+        taskId: string;
+        requestId: string;
+        count: number;
+    }
+    | {
+        type: 'approval_end';
+        taskId: string;
+        requestId: string;
+        count: number;
+        approvedCount: number;
+        rejectedCount: number;
+        status: 'completed' | 'aborted';
+        durationMs: number;
     };
 
 export type AgentEventHandler = (event: AgentEvent) => void;
