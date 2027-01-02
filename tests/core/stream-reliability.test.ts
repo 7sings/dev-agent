@@ -187,4 +187,26 @@ describe('stream reliability', () => {
         expect(llm.streamComplete).toHaveBeenCalledTimes(2);
         expect(onTextDelta).not.toHaveBeenCalled();
     });
+
+    it('仅订阅工具增量时也走流式请求，同一 index 在重试后使用新轮次', async () => {
+        const onToolCallDelta = vi.fn();
+        vi.mocked(llm.streamComplete)
+            .mockImplementationOnce(async options => {
+                options.onToolCallDelta?.({ index: 0, argumentsDelta: 'old' });
+                throw new TimeoutError(1000);
+            })
+            .mockImplementationOnce(async options => {
+                options.onToolCallDelta?.({ index: 0, argumentsDelta: 'new' });
+                return message;
+            });
+        const pending = completeWithReliability(llm, { messages: [] }, {
+            timeoutMs: 1000, maxRetries: 1, onToolCallDelta,
+        });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(await pending).toEqual(message);
+        expect(onToolCallDelta.mock.calls).toEqual([
+            [{ index: 0, argumentsDelta: 'old' }, 1],
+            [{ index: 0, argumentsDelta: 'new' }, 2],
+        ]);
+    });
 });

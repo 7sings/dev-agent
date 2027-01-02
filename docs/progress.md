@@ -1,14 +1,14 @@
 # 当前学习状态（交接快照）
 
-2026-12-30 · Day26-C4 完成。下一次从 **Day27-A · 工具参数流** 开始。分节安排见[学习路线](roadmap.md)。
+2027-01-02 · Day27-A 完成。下一次从 **Day27-B · 增量 JSON 解析** 开始。
 
 ## 下次会话起点
 
-用 45–60 分钟回答一个问题：模型已经开始生成文件，为什么 CLI 还看不到第一行？先回放一次没有正文、只有 `tool_calls` 的请求。观察第一片参数到达时 `StreamAccumulator.append()` 的返回值，再设计参数增量事件。
+用 60–90 分钟从不完整的 `create_file` 参数中提取 content。优先评估现成解析器，按 iteration、attempt 和 index 隔离状态。回放字段乱序、跨片转义、Unicode 和交错调用，最终预览应与完整 JSON 解析一致。暂不做终端渲染。
 
-- **入口** [累加器](../src/core/stream-accumulator.ts)、[LLM 流式调用](../src/core/llm.ts)、[事件类型](../src/core/agent-events.ts)。对照 [流式测试](../tests/core/llm-streaming.test.ts) 和 [重试测试](../tests/core/stream-reliability.test.ts)。
-- **停止条件** 暂停模拟流，在发送最后一片之前断言 CLI 监听器已收到工具参数事件。验证交错调用不串台、最终参数不变、正文无重复。下一次才做增量 JSON 解析和预览。
-- **分工** 学习者定义事件与核心分发逻辑，AI 协助构造回放数据和回归测试。无需真实 API 调用。
+## Day27-A 验收结果
+
+模拟流中，Session 的 onEvent 在尾片前收到工具增量。正文、最终消息和审批时机保持不变。源码及三个改动测试文件类型检查通过，专项 30 项、全量 93 个文件 2576 项通过。见 [Day27](learning/day27.md)。
 
 ## Day26-C4 验收结果
 

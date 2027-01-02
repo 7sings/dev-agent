@@ -445,6 +445,14 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 timeoutMs: context.llmTimeoutMs,
                 maxRetries: context.llmMaxRetries,
                 signal,
+                onToolCallDelta: onEvent
+                    ? (delta, attempt) => onEvent({
+                        type: 'tool_call_delta',
+                        iteration,
+                        attempt,
+                        delta,
+                    })
+                    : undefined,
                 onTextDelta: onEvent
                     ? delta => onEvent({
                         type: 'text_delta',

@@ -7,7 +7,7 @@ import type {
   ChatCompletionTool,
   ChatCompletionToolChoiceOption,
 } from 'openai/resources/chat/completions';
-import { StreamAccumulator } from './stream-accumulator.js';
+import { StreamAccumulator, type ToolCallDelta } from './stream-accumulator.js';
 
 export interface ChatOptions {
   messages: Message[];
@@ -22,6 +22,7 @@ export interface ChatOptions {
 }
 
 export interface StreamingChatOptions extends ChatOptions {
+  onToolCallDelta?: (delta: ToolCallDelta) => void;
   onTextDelta?: (delta: string) => void;
 }
 
@@ -105,9 +106,7 @@ export class LLMClient {
     options: StreamingChatOptions
   ): Promise<ChatCompletionMessage> {
 
-    // 解构 messages、tools、toolChoice、
-    // signal、maxRetries、onTextDelta
-    const { messages, toolChoice, tools, signal, maxRetries, onTextDelta } = options;
+    const { messages, toolChoice, tools, signal, maxRetries, onTextDelta, onToolCallDelta } = options;
 
     // 检查取消状态
     signal?.throwIfAborted();
@@ -136,11 +135,12 @@ export class LLMClient {
     // 非空正文增量通过 onTextDelta 通知调用方
     for await (const chunk of stream) {
       signal?.throwIfAborted();
-      const delta = accumulator.append(chunk);
-      if (delta.length > 0) {
-        onTextDelta?.(delta);
+      const { contentDelta, toolCallDeltas } = accumulator.append(chunk);
+      if (contentDelta) onTextDelta?.(contentDelta);
+      for (const delta of toolCallDeltas) {
+        signal?.throwIfAborted();
+        onToolCallDelta?.(delta);
       }
-
     }
 
 

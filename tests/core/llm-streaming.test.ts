@@ -1,3 +1,10 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AgentEvent } from '../../src/core/agent-events.js';
+import { GraphAgentRuntime } from '../../src/core/graph-agent.js';
+import { ChatSession } from '../../src/core/session.js';
+import { createBuiltinRegistry } from '../../src/tools/builtins.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatCompletionChunk } from 'openai/resources/chat/completions';
 import { LLMClient } from '../../src/core/llm.js';
@@ -9,7 +16,8 @@ const { create } = vi.hoisted(() => ({
     >(),
 }));
 
-vi.mock('openai', () => ({
+vi.mock('openai', async importOriginal => ({
+    ...await importOriginal<typeof import('openai')>(),
     default: class {
         chat = {
             completions: { create },
@@ -239,5 +247,69 @@ describe('LLMClient.streamComplete', () => {
         await expect(llm.streamComplete({
             messages: [],
         })).rejects.toThrow('Stream did not complete normally');
+    });
+    it('最后一片到达前 CLI 监听器已收到交错参数，审批及历史仍等待完整消息', async () => {
+        const root = await mkdtemp(join(tmpdir(), 'agent-stream-'));
+        const { registry } = createBuiltinRegistry(root);
+        const agent = new GraphAgentRuntime(llm, registry, undefined, root);
+        const session = new ChatSession(llm, 'system', agent);
+        const before = session.getHistory();
+        const events: AgentEvent[] = [];
+        let approvals = 0;
+        const ids = ['a', 'b'];
+        const first = ids.map(id => '{"fileName":"' + id + '.ts","content":"');
+
+        async function* stream() {
+            yield chunk({ tool_calls: ids.map((id, index) => ({
+                index, id, type: 'function',
+                function: { name: 'create_file', arguments: first[index] },
+            })) });
+            // 消费者请求下一片时，首片必须已经传到 Session 的 onEvent。
+            expect(events).toEqual([
+                { type: 'model_start', iteration: 1 },
+                ...ids.map((id, index) => ({
+                    type: 'tool_call_delta', iteration: 1, attempt: 1,
+                    delta: { index, toolCallId: id, toolName: 'create_file', argumentsDelta: first[index] },
+                })),
+            ]);
+            expect(approvals).toBe(0);
+            expect(session.getHistory()).toEqual(before);
+            expect(await readdir(root)).toEqual([]);
+            yield chunk({ tool_calls: [
+                { index: 1, function: { arguments: 'B"}' } },
+                { index: 0, function: { arguments: 'A"}' } },
+            ] }, 'tool_calls');
+        }
+
+        create.mockResolvedValueOnce(stream())
+            .mockResolvedValueOnce(createStream(chunk({ content: 'done' }, 'stop')));
+        try {
+            const answer = await session.sendWithTools('task', {
+                onEvent: event => events.push(event),
+                onApproval: async request => {
+                    approvals++;
+                    return {
+                        taskId: request.taskId, requestId: request.requestId,
+                        decisions: request.pendingApprovalList.map(({ toolCallId, fingerprint }) => ({
+                            toolCallId, fingerprint, decision: 'rejected' as const,
+                        })),
+                    };
+                },
+            });
+            expect(answer).toBe('done');
+            expect(approvals).toBe(1);
+            expect(events.filter(e => e.type === 'text_delta').map(e => e.delta)).toEqual(['done']);
+            const deltas = events.filter(e => e.type === 'tool_call_delta').map(e => e.delta);
+            expect(deltas.slice(2)).toStrictEqual([
+                { index: 1, argumentsDelta: 'B"}' },
+                { index: 0, argumentsDelta: 'A"}' },
+            ]);
+            const calls = session.getHistory().flatMap(m => m.role === 'assistant' ? m.tool_calls ?? [] : []);
+            expect(calls.map(c => c.type === 'function' && c.function.arguments))
+                .toEqual(first.map((prefix, i) => prefix + (i ? 'B' : 'A') + '"}'));
+            expect(await readdir(root)).toEqual([]);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
     });
 });

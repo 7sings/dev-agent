@@ -250,6 +250,10 @@ try {
                   console.log('[Model] Generating...');
                   break;
 
+                case 'tool_call_delta':
+                  // 参数尚不完整，暂不渲染，也不进入审批。
+                  break;
+
                 case 'text_delta':
                   if (!hasPrintedText) {
                     stdout.write('助手: ');

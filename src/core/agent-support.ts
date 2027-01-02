@@ -1,4 +1,4 @@
-
+import type { ToolCallDelta } from './stream-accumulator.js';
 import type { ToolExecutionApproval } from '../tools/types.js';
 import type {
     AgentOptions,
@@ -152,6 +152,7 @@ export async function completeWithReliability(
         timeoutMs: number;
         maxRetries: number;
         signal?: AbortSignal;
+        onToolCallDelta?: (delta: ToolCallDelta, attempt: number) => void;
         onTextDelta?: (delta: string) => void;
     },
 ): Promise<ChatCompletionMessage> {
@@ -160,9 +161,11 @@ export async function completeWithReliability(
         maxRetries,
         signal: externalSignal,
         onTextDelta,
+        onToolCallDelta,
     } = config;
 
     let hasEmittedText = false;
+    let attempts = 0;
 
     return retry(() => withTimeout(async internalSignal => {
         const requestOptions = {
@@ -172,29 +175,26 @@ export async function completeWithReliability(
         };
 
 
-        // 如果不存在 onTextDelta，保持原来的非流式调用
-        if (!onTextDelta) {
-            return await llm.complete(requestOptions)
+        if (!onTextDelta && !onToolCallDelta) {
+            return llm.complete(requestOptions);
         }
 
-        // 否则使用 llm.streamComplete()
-        return await llm.streamComplete({
+        // 参数可随请求重试，按轮次隔离。正文一旦可见，仍禁止重试。
+        const attempt = ++attempts;
+        return llm.streamComplete({
             ...requestOptions,
-            onTextDelta: (delta: string) => {
+            onTextDelta: delta => {
                 internalSignal.throwIfAborted();
-                if (delta.length > 0) {
+                if (delta && onTextDelta) {
                     hasEmittedText = true;
                     onTextDelta(delta);
                 }
-            }
+            },
+            onToolCallDelta: delta => {
+                internalSignal.throwIfAborted();
+                onToolCallDelta?.(delta, attempt);
+            },
         });
-
-        // 包装 onTextDelta 回调：
-        // 检查 internalSignal 是否已取消
-        // 忽略空字符串
-        // 更新 hasEmittedText
-        // 调用上层回调
-
     }, {
         timeoutMs,
         signal: externalSignal,

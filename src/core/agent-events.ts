@@ -1,4 +1,13 @@
+import type { ToolCallDelta } from './stream-accumulator.js';
+
 export type AgentEvent =
+    | {
+        type: 'tool_call_delta';
+        iteration: number;
+        /** 同一轮模型调用从 1 开始计数，重试时递增。 */
+        attempt: number;
+        delta: ToolCallDelta;
+    }
     | {
         type: 'model_start';
         iteration: number;

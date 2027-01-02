@@ -23,9 +23,9 @@ describe('StreamAccumulator', () => {
     it('累计正文并返回本次增量', () => {
         const acc = new StreamAccumulator();
 
-        expect(acc.append(chunk({ role: 'assistant' }))).toBe('');
-        expect(acc.append(chunk({ content: '你好' }))).toBe('你好');
-        expect(acc.append(chunk({ content: '，泽群' }))).toBe('，泽群');
+        expect(acc.append(chunk({ role: 'assistant' }))).toEqual({ contentDelta: '', toolCallDeltas: [] });
+        expect(acc.append(chunk({ content: '你好' }))).toEqual({ contentDelta: '你好', toolCallDeltas: [] });
+        expect(acc.append(chunk({ content: '，泽群' }))).toEqual({ contentDelta: '，泽群', toolCallDeltas: [] });
 
         acc.append(chunk({}, 'stop'));
 
@@ -42,14 +42,14 @@ describe('StreamAccumulator', () => {
         expect(acc.append({
             ...chunk(),
             choices: [],
-        })).toBe('');
+        })).toEqual({ contentDelta: '', toolCallDeltas: [] });
 
         acc.append(chunk({ content: 'hello' }, 'stop'));
 
         expect(acc.append({
             ...chunk(),
             choices: [],
-        })).toBe('');
+        })).toEqual({ contentDelta: '', toolCallDeltas: [] });
 
         expect(acc.finalize().content).toBe('hello');
     });

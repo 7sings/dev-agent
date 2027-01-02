@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度 · Day26-C4 已完成，下一节为 [Day27-A 工具参数流](docs/roadmap.md)。** CLI 默认只读，`--allow-write` 可逐项审批创建和编辑。正文已流式显示，创建代码与编辑 Diff 在完整参数到达后展示。文件历史与回滚待实现。
+**当前进度 · Day27-A 已完成，下一节为 [Day27-B 增量 JSON 解析](docs/roadmap.md)。** CLI 默认只读，`--allow-write` 可逐项审批创建和编辑。正文已流式显示，创建代码与编辑 Diff 在完整参数到达后展示。文件历史与回滚待实现。
 
 ## 功能
 
@@ -997,7 +997,7 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 - MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/执行级输出预算、可信进程隔离和 SDK 自动分页边界实测待补。
 - Skill 路径/类型/大小检查与读取之间仍存在 TOCTOU；尚无并发刷新控制、刷新取消、跨 Registry/Prompt 事务或显式目录信任审批。旧 Tool Message 中已加载的正文不会随刷新撤销；metadata/正文不是权限边界。CLI /skills 空列表目前仅显示数量 0，未单独输出空列表提示。
 
-- CLI 默认流式传输正文。工具参数在内部聚合，待完整消息到达后才展示审批，工具仍串行执行。
+- CLI 默认流式传输正文。工具参数通过 `tool_call_delta` 实时传到监听器，待完整消息到达后才展示审批，工具仍串行执行。
 - 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 支持按行切片但仍整读受限文件。
 - Streaming Function Calling 仅处理 0 号候选与标准 function call；不展示 reasoning/refusal/工具参数增量或实际 Usage，未验证所有 Provider；异常或取消时不发送成功的 model_end。
 - 自定义 Zod refine 约束不一定能导出至 JSON Schema；当前工厂采用同步解析，尚不支持异步校验。模型对工具权限的理解仍可能有误。
