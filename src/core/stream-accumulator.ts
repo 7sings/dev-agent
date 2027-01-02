@@ -5,6 +5,18 @@ import type {
 } from 'openai/resources/chat/completions';
 import { isNonNegativeInteger } from '../utils/reliability';
 
+export interface ToolCallDelta {
+    index: number;
+    toolName?: string;
+    toolCallId?: string;
+    argumentsDelta: string;
+}
+
+export interface StreamDelta {
+    contentDelta: string;
+    toolCallDeltas: ToolCallDelta[];
+}
+
 interface PendingToolCall {
     id?: string;
     name?: string;
@@ -21,11 +33,11 @@ export class StreamAccumulator {
     private finishReason:
         ChatCompletionChunk.Choice['finish_reason'] = null;
 
-    append(chunk: ChatCompletionChunk): string {
+    append(chunk: ChatCompletionChunk): StreamDelta {
         const choice = chunk.choices.find(item => item.index === 0);
 
         if (!choice) {
-            return '';
+            return { contentDelta: '', toolCallDeltas: [] };
         }
 
         if (this.finishReason !== null) {
@@ -38,15 +50,9 @@ export class StreamAccumulator {
         this.content += contentDelta;
         this.refusal += choice.delta.refusal ?? '';
 
-
-        // 遍历 delta.tool_calls
-        // 根据 index 查找或创建 PendingToolCall
-        for (const toolCall of (choice.delta.tool_calls || [])) {
-
-            // 保存存在的 id 和 name
-            // 拼接 arguments
-            const { id, index, function: fn } = toolCall;
-
+        const toolCallDeltas: ToolCallDelta[] = [];
+        for (const { id, index, function: fn } of choice.delta.tool_calls ?? []) {
+            const argumentsDelta = fn?.arguments ?? '';
             if (!isNonNegativeInteger(index)) {
                 throw new Error(`Invalid tool call index: ${index}`);
             }
@@ -65,26 +71,30 @@ export class StreamAccumulator {
                     }
                     pendingCall.name = fn.name;
                 }
-                pendingCall.arguments += fn?.arguments ?? '';
+                pendingCall.arguments += argumentsDelta;
             } else {
                 this.toolCalls.set(index, {
                     id,
                     name: fn?.name,
-                    arguments: fn?.arguments ?? ''
-                })
+                    arguments: argumentsDelta,
+                });
             }
+
+            // 仅转发当前分片，不重复发送此前累积的参数和元数据。
+            toolCallDeltas.push({
+                index,
+                ...(id !== undefined ? { toolCallId: id } : {}),
+                ...(fn?.name !== undefined ? { toolName: fn.name } : {}),
+                argumentsDelta,
+            });
         }
-
-
 
         // 如果存在 finish_reason，记录结束原因
         if (choice.finish_reason) {
             this.finishReason = choice.finish_reason;
         }
 
-
-        // 返回本次正文增量，供后续实时显示
-        return contentDelta;
+        return { contentDelta, toolCallDeltas };
     }
 
     finalize(): ChatCompletionMessage {
