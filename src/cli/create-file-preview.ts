@@ -79,10 +79,11 @@ export class CreateFilePreview {
     }
 
     status(index: number) {
-        const reader = this.calls.get(index)?.reader;
+        const call = this.calls.get(index);
+        const reader = call?.reader;
         if (!reader) return;
         const { fileName, contentEnded, complete } = reader;
-        return { fileName, contentEnded, complete };
+        return { id: call.id, fileName, contentEnded, complete };
     }
 
     append({ iteration, attempt, delta }: ToolEvent): string {

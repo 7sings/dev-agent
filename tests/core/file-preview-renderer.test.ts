@@ -66,3 +66,24 @@ it('队首解析失败时继续展示已排队文件', async () => {
     expect(send('"}', 1)).toBe('');
     expect(send('"}!')).toContain('文件 #2\n  │ second\n');
 });
+
+it('只记录完整流式展示过的调用，供审批阶段省略正文', async () => {
+    const { files, send } = await setup();
+    send('{"fileName":"a.ts","content":"a\\n');
+    expect(files.isStreamed('0')).toBe(false);
+    send('"}');
+    send('{"content":"all\\n"}', 1);
+    expect(files.handle({ type: 'model_end', iteration: 1, hasToolCalls: true })).toBe('');
+    expect([files.isStreamed('0'), files.isStreamed('1')]).toEqual([true, false]);
+    files.handle({ type: 'model_start', iteration: 2 });
+    expect(files.isStreamed('0')).toBe(false);
+});
+
+it('预览失效时不再视为已展示，审批回退到正文预览', async () => {
+    const { files, send } = await setup();
+    send('{"content":"a\\n"');
+    send('}');
+    send('{"content":"partial\\n', 1);
+    expect(files.handle({ type: 'model_end', iteration: 1, hasToolCalls: true })).toContain('失效');
+    expect([files.isStreamed('0'), files.isStreamed('1')]).toEqual([false, false]);
+});

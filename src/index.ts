@@ -295,7 +295,7 @@ try {
                 llmTimeoutMs: 180_000,
                 initialActiveTools,
                 onEvent,
-                onApproval: (request, signal) => askApprovals(request, rl, signal),
+                onApproval: (request, signal) => askApprovals(request, rl, signal, { isStreamed: files.isStreamed }),
               });
               if (!hasPrintedText) {
                 stdout.write(`助手: ${renderer.write(res) + renderer.end()}\n`);

@@ -17,6 +17,8 @@ export async function createFilePreviewRenderer(terminal: Terminal = process.std
     const paint = await prepareColors(terminal).catch(() => undefined);
     const preview = new CreateFilePreview();
     const queue = new Map<number, FileBlock>();
+    // 已完整流式展示正文的 create_file 调用；审批发生在 model_end 之后、下一轮 model_start 之前。
+    const streamed = new Set<string>();
     let round = '';
     let visible = false;
 
@@ -29,6 +31,7 @@ export async function createFilePreviewRenderer(terminal: Terminal = process.std
 
     function discard() {
         const notice = visible ? '[预览已失效，尚未写入]\n' : '';
+        streamed.clear();
         reset();
         return notice;
     }
@@ -74,6 +77,7 @@ export async function createFilePreviewRenderer(terminal: Terminal = process.std
                 for (const raw of lines) output += '  │ ' + line(block, path, raw) + '\n';
             }
             if (!done) break;
+            if (block.title && status.id) streamed.add(status.id);
             queue.delete(index);
         }
         return output;
@@ -104,5 +108,5 @@ export async function createFilePreviewRenderer(terminal: Terminal = process.std
         return notice + drain();
     }
 
-    return { handle, discard };
+    return { handle, discard, isStreamed: (toolCallId: string) => streamed.has(toolCallId) };
 }

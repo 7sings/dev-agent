@@ -9,6 +9,20 @@ export { escapeTerminalField, escapeTerminalText } from './terminal-text.js';
 const MAX_PREVIEW_LINES = 20;
 const MAX_PREVIEW_LINE_LENGTH = 200;
 
+export interface ApprovalViewOptions {
+    /** 正文已在生成阶段完整流式预览过时为 true，审批只展示摘要。 */
+    streamed?: boolean;
+}
+
+export interface ApprovalPromptOptions {
+    /** 判断某个 create_file 调用的正文是否已完整流式预览。 */
+    isStreamed?: (toolCallId: string) => boolean;
+}
+
+function summaryOnly(approval: PendingApproval, options: ApprovalViewOptions): boolean {
+    return approval.toolName === 'create_file' && options.streamed === true;
+}
+
 /**
  * create_file 的正文已在模型生成时流式预览过，审批阶段只展示摘要，避免重复输出全文。
  */
@@ -32,9 +46,14 @@ export function formatCreateFileSummary(approval: PendingApproval): string {
 export function formatApproval(
     approval: PendingApproval,
     mode: 'preview' | 'full' = 'preview',
+    options: ApprovalViewOptions = {},
 ): string {
-    if (approval.toolName === 'create_file') return formatCreateFileSummary(approval);
-    const content = approval.snapshot.diff;
+    if (summaryOnly(approval, options)) return formatCreateFileSummary(approval);
+    const editing = approval.toolName === 'edit_file';
+    const label = editing ? 'Diff' : 'Content';
+    const content = editing
+        ? approval.snapshot.diff
+        : createFileParamsSchema.parse(JSON.parse(approval.canonicalArgs)).content;
     const size = Buffer.byteLength(content, 'utf-8');
     let lines = content.split('\n');
     const totalLines = lines.length;
@@ -62,14 +81,14 @@ export function formatApproval(
     return [
         `Tool: ${escapeTerminalField(approval.toolName)}`,
         `Path: ${escapeTerminalField(approval.snapshot.absolutePath)}`,
-        `Mode: 0o${approval.snapshot.mode.toString(8).padStart(3, '0')}`,
-        `Diff size: ${size} bytes`,
+        ...(editing ? [`Mode: 0o${approval.snapshot.mode.toString(8).padStart(3, '0')}`] : []),
+        `${editing ? 'Diff size' : 'Size'}: ${size} bytes`,
         `Lines: ${totalLines}`,
         '',
-        '──────── Diff ────────',
+        `──────── ${label} ────────`,
         lines.join('\n'),
         '─────────────────────────',
-        truncated ? '[Diff truncated. Use v to view full diff.]' : '',
+        truncated ? `[${label} truncated. Use v to view full ${label.toLowerCase()}.]` : '',
     ].join('\n');
 }
 
@@ -77,14 +96,25 @@ export async function formatTerminalApproval(
     approval: PendingApproval,
     mode: 'preview' | 'full',
     terminal: Terminal = stdout,
+    options: ApprovalViewOptions = {},
 ): Promise<string> {
-    if (approval.toolName === 'create_file') return formatCreateFileSummary(approval);
+    if (summaryOnly(approval, options)) return formatCreateFileSummary(approval);
     try {
         const display = terminalDisplay(terminal);
         if (!display || display.columns < 24) return formatApproval(approval, mode);
-        const { renderDiff } = await import('./diff-renderer.js');
+        const { renderDiff, renderSource } = await import('./diff-renderer.js');
         const { absolutePath } = approval.snapshot;
         const header = [`Tool: ${escapeTerminalField(approval.toolName)}`, `Path: ${escapeTerminalField(absolutePath)}`];
+        if (approval.toolName === 'create_file') {
+            const { content } = createFileParamsSchema.parse(JSON.parse(approval.canonicalArgs));
+            const count = content ? content.split('\n').length - Number(content.endsWith('\n')) : 0;
+            return [
+                ...header, `Size: ${Buffer.byteLength(content)} bytes`, '',
+                `Content  \x1b[32m+${count}\x1b[0m`,
+                content ? await renderSource(content, absolutePath, mode, display) : '  (空文件)',
+                content && !content.endsWith('\n') ? '  (文件末尾无换行)' : '',
+            ].join('\n');
+        }
         const { diff, mode: permissions } = approval.snapshot;
         const output = await renderDiff(diff, absolutePath, mode, display);
         if (output) {
@@ -100,6 +130,7 @@ export async function askApproval(
     approval: PendingApproval,
     rl: Interface,
     signal?: AbortSignal,
+    options: ApprovalPromptOptions = {},
 ): Promise<ApprovalDecision> {
     // 1. 检查取消信号
     signal?.throwIfAborted();
@@ -109,15 +140,18 @@ export async function askApproval(
         toolCallId,
         fingerprint,
     };
+    const view: ApprovalViewOptions = {
+        streamed: approval.toolName === 'create_file' && options.isStreamed?.(toolCallId) === true,
+    };
+    // 正文已流式预览的 create_file 只保留摘要，不再提供查看全文；未预览时回退到正文预览。
+    const viewable = !summaryOnly(approval, view);
+    const prompt = viewable ? '[y] 批准  [n] 拒绝  [v] 查看全文 > ' : '[y] 批准  [n] 拒绝 > ';
     async function show(mode: 'preview' | 'full') {
-        const output = await formatTerminalApproval(approval, mode);
+        const output = await formatTerminalApproval(approval, mode, stdout, view);
         signal?.throwIfAborted();
         stdout.write(output + '\n');
     }
     await show('preview');
-    // create_file 正文已流式预览，只保留摘要，不再提供查看全文。
-    const viewable = approval.toolName === 'edit_file';
-    const prompt = viewable ? '[y] 批准  [n] 拒绝  [v] 查看全文 > ' : '[y] 批准  [n] 拒绝 > ';
     // 3. 循环等待用户输入
 
     while (true) {
@@ -151,6 +185,7 @@ export async function askApprovals(
     request: ApprovalRequest,
     rl: Interface,
     signal?: AbortSignal,
+    options: ApprovalPromptOptions = {},
 ): Promise<ApprovalResponse> {
     // 1. 检查取消信号
     signal?.throwIfAborted();
@@ -166,7 +201,7 @@ export async function askApprovals(
         stdout.write(
             `当前审批进度：[${index + 1}/${pendingApprovalList.length}]\n`
         );
-        const decision = await askApproval(approval, rl, signal);
+        const decision = await askApproval(approval, rl, signal, options);
         decisions.push(decision);
 
     }
