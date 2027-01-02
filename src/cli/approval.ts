@@ -143,16 +143,11 @@ export async function askApproval(
     const view: ApprovalViewOptions = {
         streamed: approval.toolName === 'create_file' && options.isStreamed?.(toolCallId) === true,
     };
-    // 正文已流式预览的 create_file 只保留摘要，不再提供查看全文；未预览时回退到正文预览。
-    const viewable = !summaryOnly(approval, view);
-    const prompt = viewable ? '[y] 批准  [n] 拒绝  [v] 查看全文 > ' : '[y] 批准  [n] 拒绝 > ';
-    async function show(mode: 'preview' | 'full') {
-        const output = await formatTerminalApproval(approval, mode, stdout, view);
-        signal?.throwIfAborted();
-        stdout.write(output + '\n');
-    }
-    await show('preview');
-    // 3. 循环等待用户输入
+    // 已完整展示的新文件只输出摘要；其他情况一次展示全文或完整 Diff。
+    const output = await formatTerminalApproval(approval, 'full', stdout, view);
+    signal?.throwIfAborted();
+    stdout.write(output + '\n');
+    const prompt = '[y] 批准  [n] 拒绝 > ';
 
     while (true) {
         // 3.1 检查取消信号
@@ -173,8 +168,6 @@ export async function askApproval(
                 ...base,
                 decision: 'rejected',
             };
-        } else if (answer === 'v' && viewable) {
-            await show('full');
         } else {
             stdout.write('请重新输入！\n');
         }

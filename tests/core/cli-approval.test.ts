@@ -6,7 +6,8 @@ import { createInterface } from 'node:readline/promises';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatCompletionMessage } from 'openai/resources/chat/completions';
-import { askApprovals, escapeTerminalField, escapeTerminalText, formatApproval } from '../../src/cli/approval.js';
+import { askApproval, askApprovals, escapeTerminalField, escapeTerminalText, formatApproval } from '../../src/cli/approval.js';
+import { createEditDiff } from '../../src/utils/create-edit-diff.js';
 import type { ApprovalRequest, ApprovalResponse } from '../../src/core/approval.js';
 import { GraphAgentRuntime } from '../../src/core/graph-agent.js';
 import { LLMClient } from '../../src/core/llm.js';
@@ -185,7 +186,25 @@ describe('CLI、Session 与 Graph 审批', () => {
     });
 
 
-    it('一读两写，查看全文和非法输入不提交决定，最终只创建批准的文件', async () => {
+    it.each(['create_file', 'edit_file'] as const)('%s 未展示内容一次显示到末行，V 不重新打印', async toolName => {
+        const content = 'const x = 1;\n'.repeat(25) + 'LAST_MARKER';
+        const approval = toolName === 'create_file' ? snapshot(content) : {
+            ...snapshot(content), toolName, snapshot: {
+                absolutePath: '/tmp/a.ts', mode: 0o644, contentHash: 'b'.repeat(64),
+                diff: createEditDiff('a.ts', 'old', content),
+            },
+        };
+        const { rl, output } = terminal(new AbortController(), 'v', 'n');
+        const result = await askApproval(approval, rl, undefined, { isStreamed: () => toolName === 'edit_file' });
+        expect(result.decision).toBe('rejected');
+        expect(output().match(/LAST_MARKER/g)).toHaveLength(1);
+        expect(output()).not.toContain('truncated');
+        expect(output()).toContain('请重新输入');
+        expect(vi.mocked(rl.question).mock.calls.map(([prompt]) => prompt))
+            .toEqual(['[y] 批准  [n] 拒绝 > ', '[y] 批准  [n] 拒绝 > ']);
+    });
+
+    it('一读两写，V 和非法输入不提交决定，最终只创建批准的文件', async () => {
         const { root, session, controller, signal, reads, resume, before, released } =
             await setup(calls('read', 'a', 'b'), done);
         const { rl, output } = terminal(controller, ' V ', '', '?', ' Y ', ' n ');
@@ -202,8 +221,8 @@ describe('CLI、Session 与 Graph 审批', () => {
         expect(answer).toBe('done');
         expect(output()).toContain('[1/2]');
         expect(output()).toContain('[2/2]');
-        expect(output().match(/请重新输入/g)).toHaveLength(2);
-        expect(output().split('a.ts')).toHaveLength(3);
+        expect(output().match(/请重新输入/g)).toHaveLength(3);
+        expect(output().split('a.ts')).toHaveLength(2);
         expect(rl.listenerCount('SIGINT')).toBe(1);
         expect(resume).toHaveBeenCalledTimes(1);
         expect(reads).toHaveBeenCalledTimes(1);

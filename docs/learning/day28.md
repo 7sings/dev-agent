@@ -36,3 +36,50 @@ SnapshotStore 以内容摘要定位编辑前的原始字节，重复内容可以
 复用 createSubagentTool 和 GraphAgentRuntime。Reviewer 的独立工具注册表只提供按行读取指定内存快照的 read_file，没有写入、工具发现、MCP、委托或 Shell。限制为 8 个目标、6 轮、12 次读取和 120 秒。输出按结构解析，检查引用行是否读到、原文片段是否存在，最后核对磁盘内容摘要。部分阅读时提示覆盖不完整。核对出处不能验证模型对代码的解释。
 
 临时项目使用折扣公式误加的已知缺陷。模拟模型读取源码并引用第 2 行，验证伪造引用、越权调用、取消和过期结果均被拦截。真实 CLI 入口配合模拟模型、输入和插件验证默认不自动调用、开启时调度一次及 /clear 清空范围。未向真实模型发送代码。8 项专项、全量 101 个文件 2645 项通过，源码、脚本和新增测试通过类型检查。
+
+## 28-D · 2027-01-02 · 让 Agent 修改自己的审批界面
+
+需求取自实际 CLI 使用反馈。去掉审批的 V 操作，只保留 Y/N。已完整流式展示的新文件只输出摘要，其余新文件及编辑 Diff 一次显示完整内容。无效按键不重复打印，Ctrl+C 仍可取消。
+
+### 离线复现
+
+在本次提交的项目根目录使用 Node.js 24，确保本地有基准提交和已安装的依赖。
+
+```sh
+git show 8f043d5385b2bb56ba3e7d720377f7ef1c7054b4:src/cli/approval.ts | node --import tsx scripts/replay-day28.ts
+npm run typecheck
+npm test
+```
+
+脚本从标准输入取旧文件，将其写入全新的临时工作区。模型回复和审批决策由脚本提供。最终替换文本取自当前仓库的参考实现，草稿由此注入一处截断缺陷。脚本实际调用 read_file、edit_file、审批恢复、只读 Reviewer 和 rollbackEdit，最后检查临时文件与参考实现逐字一致并清理临时目录。它不测试模型自主规划或发现缺陷的能力。
+
+| 阶段 | 主模型模拟轮数 | 工具调用 | 审批轮数 | 估算输入 Token |
+| --- | ---: | ---: | ---: | ---: |
+| 草稿 | 3 | 2 | 1 | 6289 |
+| 修正 | 3 | 2 | 1 | 6288 |
+
+模拟 Reviewer 在草稿第 147 行引用了 preview 模式，宿主核对原文。第一次写入撤销后与旧文件逐字一致。第二次写入保留，SQLite 中两条记录的撤销状态分别为是、否。Reviewer 的模拟请求不计入上表。没有供应商返回值，实际用量和费用均未知。101 个测试文件共 2647 项通过，包含超过 20 行的创建与编辑、V 无效且正文只显示一次。
+
+### 真实模型复测（待运行）
+
+使用已配置的模型。从本次提交创建只含受版本控制文件的独立副本，让模型看见旧实现和当前的验收测试。依赖留在宿主项目。此过程会产生模型调用，先核对已启用的 MCP 和插件权限。
+
+```sh
+project="$PWD"
+sandbox_dir="$(mktemp -d)"
+git archive HEAD | tar -x -C "$sandbox_dir"
+git show 8f043d5385b2bb56ba3e7d720377f7ef1c7054b4:src/cli/approval.ts > "$sandbox_dir/src/cli/approval.ts"
+AGENT_TRACE=1 npm run dev -- --allow-write --workspace "$sandbox_dir"
+```
+
+给主 Agent 的任务：只改 src/cli/approval.ts 的 askApproval。移除 V，保留 Y/N、取消和已流式显示时的摘要。未完整展示的文件和编辑 Diff 一次显示到末行，输入无效字符不要重打正文。不要修改测试或其他文件。
+
+核对完整 Diff 后才批准。依次查看 /trace、/edits 和 /review src/cli/approval.ts。记录主模型实际 Usage、审查结论及未验证项。/exit 退出后，在同一个终端核对修改范围，只在确认代码安全后由宿主运行测试：
+
+```sh
+diff -u "$project/src/cli/approval.ts" "$sandbox_dir/src/cli/approval.ts"
+ln -s "$project/node_modules" "$sandbox_dir/node_modules"
+(cd "$sandbox_dir" && npm run typecheck && npm test -- tests/core/cli-approval.test.ts)
+```
+
+不同实现可能产生 diff，以行为测试为准。最后用同一工作区重启 CLI，按 /edits 中记录的 ID 逐项撤销本次编辑，核对反向 Diff 和恢复的文件字节。不要在原工作区执行本次回滚。
