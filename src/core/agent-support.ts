@@ -289,6 +289,7 @@ export async function executeToolCall(
         timeoutMs: number;
         signal?: AbortSignal;
         activeNames?: ReadonlySet<string>;
+        taskId?: string;
         approval?: ToolExecutionApproval;
     },
 ): Promise<ToolMessage> {
@@ -334,6 +335,7 @@ export async function executeToolCall(
         const rawResult = await withTimeout(
             internalSignal => registry.execute(name, args, {
                 signal: internalSignal,
+                ...(config.taskId ? { taskId: config.taskId } : {}),
                 approval: config.approval,
             }),
             { timeoutMs, signal: externalSignal },

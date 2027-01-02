@@ -1295,6 +1295,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                     timeoutMs: context.toolTimeoutMs,
                     signal,
                     activeNames,
+                    taskId: context.taskId,
                     approval: toExecutionApproval(pendingApproval),
                 },
             );

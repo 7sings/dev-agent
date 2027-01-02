@@ -189,6 +189,25 @@ try {
         const input = (await rl.question('> ', { signal: shutdownController.signal })).trim();
         const command = input.toLowerCase();
         // 处理特殊命令
+        if (command === '/edits' || command.startsWith('/edits ')) {
+          if (toolOptions.mode !== 'write' || !toolOptions.editHistory) {
+            stdout.write('请在 --allow-write 模式下查看修改历史。\n');
+            continue;
+          }
+          try {
+            const records = await toolOptions.editHistory.list(input.slice(6).trim() || undefined);
+            if (!records.length) stdout.write('暂无匹配的文件修改记录。\n');
+            for (const row of records) {
+              const path = escapeTerminalField(row.filePath);
+              stdout.write(`#${row.id} ${new Date(row.timestamp).toISOString()} ${path}  ` +
+                `${row.beforeHash.slice(0, 12)} → ${row.afterHash.slice(0, 12)}  ` +
+                `0o${row.beforeMode.toString(8)} → 0o${row.afterMode.toString(8)}\n`);
+            }
+          } catch {
+            console.error('无法读取修改历史，请检查工作区历史数据库。');
+          }
+          continue;
+        }
         switch (command) {
           case '/exit':
             stdout.write('再见！\n');

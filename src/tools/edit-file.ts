@@ -1,3 +1,5 @@
+import { relative } from 'node:path';
+import type { EditHistory } from '../core/edit-history.js';
 import { z } from 'zod';
 import type { Workspace } from '../core/workspace';
 import { resolveSafeEditPath } from '../utils/safe-edit-path';
@@ -108,6 +110,7 @@ export function assertEditableFileUnchanged(
 export function editFileTool(
     workspace: Workspace,
     snapshotStore: SnapshotStore,
+    history?: EditHistory,
 ): Tool {
     return defineTool({
         name: 'edit_file',
@@ -116,7 +119,7 @@ export function editFileTool(
         parameters: editFileParamsSchema,
         permission: 'ask',
 
-        async execute(args, { signal, approval } = {}) {
+        async execute(args, { signal, approval, taskId } = {}) {
             signal?.throwIfAborted();
             if (approval?.toolName !== 'edit_file') {
                 throw new Error('Missing edit_file approval.');
@@ -137,7 +140,7 @@ export function editFileTool(
             const snapshotId = await snapshotStore.save(file.rawContent);
             signal?.throwIfAborted();
 
-            await atomicReplaceFile(file.absolutePath, newContent, {
+            const replace = () => atomicReplaceFile(file.absolutePath, newContent, {
                 mode: file.mode,
                 signal,
                 beforeCommit: async () => {
@@ -146,6 +149,24 @@ export function editFileTool(
                     assertEditableFileUnchanged(latest, snapshot);
                 },
             });
+            if (history) {
+                if (!taskId) throw new Error('Missing edit task ID');
+                const recorded = await history.apply({
+                    taskId,
+                    filePath: relative(workspace.root, file.absolutePath),
+                    snapshotId,
+                    beforeHash: file.contentHash,
+                    afterHash: createHash('sha256').update(newContent).digest('hex'),
+                    beforeMode: file.mode,
+                    afterMode: file.mode,
+                }, replace);
+                if (!recorded) {
+                    console.warn('[edit_file] 文件已写入，但修改历史提交失败。请核对文件，不要重复执行。');
+                    return { snapshotId, fileName, bytesWritten, historyRecorded: false };
+                }
+            } else {
+                await replace();
+            }
             return {
                 snapshotId,
                 fileName,

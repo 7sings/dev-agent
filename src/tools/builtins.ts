@@ -1,3 +1,4 @@
+import type { EditHistory } from '../core/edit-history.js';
 import type { SnapshotStore } from '../core/snapshot-store.js';
 import type { FileAccessMode, Workspace } from '../core/workspace.js';
 import { createFileTool } from './create-file';
@@ -23,6 +24,7 @@ export type WorkspaceToolOptions = BaseWorkspaceToolOptions & (
   | {
     readonly mode: 'write';
     readonly snapshotStore: SnapshotStore;
+    readonly editHistory?: EditHistory;
   }
 );
 
@@ -39,7 +41,7 @@ export function createBuiltinRegistry(options?: string | WorkspaceToolOptions) {
   }
   if (typeof options === 'object' && options?.mode === 'write') {
     tools.push(
-      editFileTool(options.workspace, options.snapshotStore)
+      editFileTool(options.workspace, options.snapshotStore, options.editHistory)
     );
   }
   tools.push(createSearchCodeTool(workspace));

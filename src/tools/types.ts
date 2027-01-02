@@ -40,6 +40,7 @@ export type ToolExecutionApproval = {
 }[keyof ExecutionSnapshotMap];
 
 export interface ToolExecutionContext {
+    readonly taskId?: string;
     readonly signal?: AbortSignal;
     readonly approval?: ToolExecutionApproval;
 }

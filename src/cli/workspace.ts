@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { EditHistory } from '../core/edit-history.js';
 import { FileSnapshotStore } from '../core/snapshot-store.js';
 
 export interface FileToolOptions {
@@ -56,7 +57,8 @@ export async function createWorkspaceToolOptions(
     const home = homedir();
     if (!isAbsolute(home)) throw new Error('Expected an absolute home directory.');
     const workspaceId = createHash('sha256').update(workspace.root).digest('hex');
-    const storePath = join(await realpath(home), '.dev-agent', 'workspaces', workspaceId, 'snapshots');
-    const snapshotStore = await FileSnapshotStore.create(storePath);
-    return { workspace, mode, snapshotStore };
+    const storageRoot = join(await realpath(home), '.dev-agent', 'workspaces', workspaceId);
+    const snapshotStore = await FileSnapshotStore.create(join(storageRoot, 'snapshots'));
+    const editHistory = new EditHistory(join(storageRoot, 'edits.sqlite'));
+    return { workspace, mode, snapshotStore, editHistory };
 }
