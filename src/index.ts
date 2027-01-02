@@ -33,6 +33,7 @@ import {
 import { loadPluginConfig } from './plugins/config';
 import type { PluginInfo } from './plugins/manifest';
 
+import { runRollbackCommand } from './cli/rollback.js';
 import { createFilePreviewRenderer } from './cli/file-preview-renderer.js';
 import type { AgentEventHandler } from './core/agent-events';
 import { parseThinkingEnv } from './core/reasoning.js';
@@ -189,6 +190,20 @@ try {
         const input = (await rl.question('> ', { signal: shutdownController.signal })).trim();
         const command = input.toLowerCase();
         // 处理特殊命令
+        if (/^\/(undo|rollback)(?:\s|$)/.test(command)) {
+          currentController = new AbortController();
+          try {
+            const message = await runRollbackCommand(command, toolOptions, rl, currentController.signal);
+            stdout.write(message + '\n');
+          } catch (error) {
+            const message = currentController.signal.aborted ? '已取消回滚。'
+              : error instanceof Error ? escapeTerminalField(error.message) : '回滚失败。';
+            console.error(message);
+          } finally {
+            currentController = undefined;
+          }
+          continue;
+        }
         if (command === '/edits' || command.startsWith('/edits ')) {
           if (toolOptions.mode !== 'write' || !toolOptions.editHistory) {
             stdout.write('请在 --allow-write 模式下查看修改历史。\n');
@@ -201,7 +216,7 @@ try {
               const path = escapeTerminalField(row.filePath);
               stdout.write(`#${row.id} ${new Date(row.timestamp).toISOString()} ${path}  ` +
                 `${row.beforeHash.slice(0, 12)} → ${row.afterHash.slice(0, 12)}  ` +
-                `0o${row.beforeMode.toString(8)} → 0o${row.afterMode.toString(8)}\n`);
+                `0o${row.beforeMode.toString(8)} → 0o${row.afterMode.toString(8)}${row.rolledBackAt === null ? '' : '  [已撤销]'}\n`);
             }
           } catch {
             console.error('无法读取修改历史，请检查工作区历史数据库。');

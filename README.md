@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度 · Day28-A 已完成，下一节为 [Day28-B 人工确认回滚](docs/roadmap.md)。** CLI 默认只读，`--allow-write` 可逐项审批创建和编辑。正文和分片返回的新文件代码可流式显示。编辑 Diff 和正式审批等待完整参数。写入模式用 `/edits` 查看修改历史，回滚待实现。
+**当前进度 · Day28-B 已完成，下一节为 [Day28-C 独立只读审查](docs/roadmap.md)。** CLI 默认只读，`--allow-write` 可逐项审批创建和编辑。正文和分片返回的新文件代码可流式显示。编辑 Diff 和正式审批等待完整参数。写入模式用 `/edits` 查看修改历史，支持 `/undo` 和 `/rollback <ID>`。
 
 ## 功能
 
@@ -549,9 +549,13 @@ AGENT_RUNTIME 仅接受 graph，legacy 与其他非法值会报错；启动日�
 
 使用 Node.js 24 和 `--allow-write` 时，输入 `/edits` 查看工作区的成功编辑，或用 `/edits src/index.ts` 按工作区相对路径筛选。记录按数据库序号从早到晚排列，包含时间、前后内容摘要和权限。仅记录启用历史后的 `edit_file` 操作，创建文件、拒绝审批、外部手工修改及旧快照不补录。`/history` 仍显示会话。
 
+在 `--allow-write` 模式下，`/undo` 撤销工作区最近一次尚未撤销的编辑。`/rollback 3` 撤销第 3 条编辑，恢复到该次编辑之前。若同一文件已有后续编辑，先从最新一条开始撤销。其他文件的历史互不阻塞。新建文件不在撤销范围内。
+
+命令在本地展示完整反向 Diff 和权限变化。只有输入 y 才执行，回车、n 或 Ctrl+C 取消。审批前和替换前核对内容及权限，冲突时停止。撤销后原记录在 `/edits` 中标记为已撤销，快照保留。命令不经过模型，也不改写对话历史。
+
 内置 `node:sqlite` 将记录保存在 `~/.dev-agent/workspaces/<workspaceId>/edits.sqlite`，不复制文件正文。数据库写入准备失败会阻止编辑。文件替换与 SQLite 提交之间若进程崩溃，可能出现已写入但缺少历史的情况。
 
-写入模式会在 `~/.dev-agent/workspaces/<workspaceId>/snapshots/` 保存编辑前的原始字节。workspaceId 取工作区规范绝对路径的 SHA-256，移动项目后会使用新的目录。快照可能包含敏感信息，目前没有自动清理或 CLI 回滚命令。
+写入模式会在 `~/.dev-agent/workspaces/<workspaceId>/snapshots/` 保存编辑前的原始字节。workspaceId 取工作区规范绝对路径的 SHA-256，移动项目后会使用新的目录。快照可能包含敏感信息，目前没有自动清理。
 
 例如，输入“请创建 add.ts 和 subtract.ts，分别实现加法和减法”。模型请求创建文件时，正文先流式预览，审批时终端只显示文件摘要。
 
