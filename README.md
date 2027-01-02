@@ -375,7 +375,7 @@ Day19 真实实验：本地 Ollama bge-m3，`src/` 101 文件、702 Chunk（1200
 | run(messages, options) | 返回最终文本、完整工作上下文及执行统计 |
 | AgentRunner | 统一 run 接口，由 GraphAgentRuntime 实现 |
 
-`maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，默认最后一轮仍可执行工具；若无最终文本则超限退出。可选 `reserveFinalIteration`（默认 false）启用时，最后一个逻辑模型轮次省略 tools/toolChoice，临时收尾 System 指令参与预算但不进入完整历史；拒绝最后一轮的结构化 tool_calls。CLI 默认未开启：真实 DeepSeek v4-pro/flash 收尾出现 DSML 正文泄漏，兼容性待解决；Mock 验证通过不代表最终回答质量通过。
+CLI 每次任务默认最多 20 轮，可用 `AGENT_MAX_ITERATIONS=30 npm run dev -- --allow-write` 临时调整，也可在项目 .env 中设置。底层 AgentOptions 的 `maxIterations` 默认 10，限制模型决策轮数；`iterations` 记录实际轮数，`toolCalls` 记录已处理的工具调用（含失败）。工具按顺序执行，默认最后一轮仍可执行工具；若无最终文本则超限退出。可选 `reserveFinalIteration`（默认 false）启用时，最后一个逻辑模型轮次省略 tools/toolChoice，临时收尾 System 指令参与预算但不进入完整历史；拒绝最后一轮的结构化 tool_calls。CLI 默认未开启：真实 DeepSeek v4-pro/flash 收尾出现 DSML 正文泄漏，兼容性待解决；Mock 验证通过不代表最终回答质量通过。
 
 ### GraphAgentRuntime 与公共能力
 
@@ -389,7 +389,7 @@ GraphAgentRuntime 在构造时编译 StateGraph。模型直接回答时进入 `f
 
 `src/utils/reliability.ts` 提供 `abortableSleep(ms, signal?)`、`withTimeout(task, {timeoutMs, signal?})`、`retry(task, options)` 及 `TimeoutError`。withTimeout 为每次执行创建内部 Controller，传播外部取消，使用 Promise.race 结束等待，finally 清理定时器及监听器；底层任务必须协作响应 Signal 才能停止自身工作。retry 使用有限次数和有上限的指数退避，取消优先于结果或重试。
 
-CLI 工具对话覆盖 llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具默认只读，`--allow-create-file` 仅注册需要审批的创建工具；MCP 白名单按配置开放工具（Chrome DevTools 实验含页面交互），但不构成第三方进程权限隔离。
+CLI 工具对话默认覆盖 maxIterations=20、llmTimeoutMs=180000；AgentOptions 默认 maxIterations=10、llmTimeoutMs=60000、llmMaxRetries=2（不含首次）、toolTimeoutMs=10000；signal 可选。模型调用使用 retry(() => withTimeout(...))，退避初始 500ms、上限 5000ms；SDK maxRetries=0。可重试：TimeoutError、APIConnectionError、HTTP 408/429/5xx；未知错误及其余 HTTP 状态不重试。上下文每轮准备一次，重试不增加迭代数或重放已完成工具。工具执行仅使用 withTimeout，不自动重试；普通失败/局部超时生成失败 tool message，外部取消直接终止。模型仍可能主动再次调用工具。内置文件工具默认只读，`--allow-create-file` 仅注册需要审批的创建工具；MCP 白名单按配置开放工具（Chrome DevTools 实验含页面交互），但不构成第三方进程权限隔离。
 
 CLI 每个任务创建独立 Controller，另设 shutdownController 管理输入等待和退出。ChatSession、GraphAgentRuntime 与工具层传递 Signal 并在关键异步边界检查。普通纯文本 chat/streamChat 尚未接入自研可靠性策略；Agent complete/streamComplete 共用可靠性，已发出非空正文后禁止重试，避免重复或混合内容。
 

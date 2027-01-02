@@ -42,9 +42,14 @@ import { askApprovals, escapeTerminalField, escapeTerminalText } from './cli/app
 // 工具访问用户指定的工作区，宿主配置始终从 Agent 自己的目录加载。
 const agentRoot = fileURLToPath(new URL('../', import.meta.url));
 loadEnv({ path: resolve(agentRoot, '.env'), quiet: true });
+const maxIterations = Number(process.env.AGENT_MAX_ITERATIONS ?? 20);
+if (!Number.isSafeInteger(maxIterations) || maxIterations <= 0 || !Number.isSafeInteger(maxIterations * 6 + 5)) {
+  throw new Error('AGENT_MAX_ITERATIONS 必须是有效的正整数，且不能超过 Graph 递归上限。');
+}
 const fileOptions = await resolveFileToolOptions(process.argv.slice(2));
 const toolOptions = await createWorkspaceToolOptions(fileOptions);
 const { registry, initialActiveTools, artifactRoot } = createBuiltinRegistry(toolOptions);
+console.log(`[Agent] maxIterations: ${maxIterations}`);
 console.log(`[Workspace] ${escapeTerminalField(fileOptions.workspace.root)}`);
 console.log(artifactRoot ? '[create_file] 需逐项审批' : '[create_file] 未启用');
 console.log(toolOptions.mode === 'write' ? '[edit_file] 需逐项审批' : '[edit_file] 未启用');
@@ -286,6 +291,7 @@ try {
               currentController.signal.throwIfAborted();
               const res = await session.sendWithTools(input, {
                 signal: currentController.signal,
+                maxIterations,
                 llmTimeoutMs: 180_000,
                 initialActiveTools,
                 onEvent,
