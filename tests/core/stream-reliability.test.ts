@@ -190,6 +190,7 @@ describe('stream reliability', () => {
 
     it('仅订阅工具增量时也走流式请求，同一 index 在重试后使用新轮次', async () => {
         const onToolCallDelta = vi.fn();
+        const onRetry = vi.fn();
         vi.mocked(llm.streamComplete)
             .mockImplementationOnce(async options => {
                 options.onToolCallDelta?.({ index: 0, argumentsDelta: 'old' });
@@ -200,10 +201,11 @@ describe('stream reliability', () => {
                 return message;
             });
         const pending = completeWithReliability(llm, { messages: [] }, {
-            timeoutMs: 1000, maxRetries: 1, onToolCallDelta,
+            timeoutMs: 1000, maxRetries: 1, onToolCallDelta, onRetry,
         });
         await vi.advanceTimersByTimeAsync(500);
         expect(await pending).toEqual(message);
+        expect(onRetry.mock.calls).toEqual([[2]]);
         expect(onToolCallDelta.mock.calls).toEqual([
             [{ index: 0, argumentsDelta: 'old' }, 1],
             [{ index: 0, argumentsDelta: 'new' }, 2],

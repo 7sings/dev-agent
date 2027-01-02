@@ -11,7 +11,11 @@ type ToolEvent = Extract<AgentEvent, { type: 'tool_call_delta' }>;
 class ContentReader {
     private readonly parse = jsonParser({ streamKeys: false, packStrings: false });
     private depth = 0;
-    private contentKey = false;
+    private key = '';
+    private path = '';
+    fileName?: string;
+    contentEnded = false;
+    complete = false;
     private reading = false;
     private seen = false;
     private carry = '';
@@ -24,23 +28,28 @@ class ContentReader {
         for (const token of tokens.values) {
             if (token.name === 'startObject' || token.name === 'startArray') {
                 this.depth++;
-                this.contentKey = false;
+                this.key = '';
             } else if (token.name === 'endObject' || token.name === 'endArray') {
                 this.depth--;
+                this.complete = this.depth === 0;
             } else if (this.depth === 1) {
                 switch (token.name) {
                     case 'keyValue':
-                        this.contentKey = token.value === 'content';
-                        if (this.contentKey && this.seen) throw new Error('Duplicate content');
-                        if (this.contentKey) this.seen = true;
+                        this.key = token.value;
+                        if (this.key === 'content' && this.seen) throw new Error('Duplicate content');
+                        if (this.key === 'content') this.seen = true;
                         break;
                     case 'startString':
-                        this.reading = this.contentKey;
+                        this.reading = this.key === 'content';
+                        this.path = '';
                         break;
                     case 'stringChunk':
                         if (this.reading) result += token.value;
+                        if (this.key === 'fileName') this.path += token.value;
                         break;
                     case 'endString':
+                        if (this.key === 'fileName') this.fileName = this.path;
+                        if (this.reading) this.contentEnded = true;
                         this.reading = false;
                         break;
                 }
@@ -67,6 +76,13 @@ export class CreateFilePreview {
     reset(): void {
         this.calls.clear();
         this.round = '';
+    }
+
+    status(index: number) {
+        const reader = this.calls.get(index)?.reader;
+        if (!reader) return;
+        const { fileName, contentEnded, complete } = reader;
+        return { fileName, contentEnded, complete };
     }
 
     append({ iteration, attempt, delta }: ToolEvent): string {

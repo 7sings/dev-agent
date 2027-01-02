@@ -152,6 +152,7 @@ export async function completeWithReliability(
         timeoutMs: number;
         maxRetries: number;
         signal?: AbortSignal;
+        onRetry?: (attempt: number) => void;
         onToolCallDelta?: (delta: ToolCallDelta, attempt: number) => void;
         onTextDelta?: (delta: string) => void;
     },
@@ -181,6 +182,7 @@ export async function completeWithReliability(
 
         // 参数可随请求重试，按轮次隔离。正文一旦可见，仍禁止重试。
         const attempt = ++attempts;
+        if (attempt > 1) config.onRetry?.(attempt);
         return llm.streamComplete({
             ...requestOptions,
             onTextDelta: delta => {

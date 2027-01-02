@@ -4,7 +4,7 @@
 
 本项目采用渐进式开发方式，从基础 LLM 对话引擎出发，逐步实现工具调用、Agent Loop、任务编排、MCP、Skills、上下文管理及生产级 Agent 工程化能力。
 
-**当前进度 · Day27-B 已完成，下一节为 [Day27-C 生成中预览](docs/roadmap.md)。** CLI 默认只读，`--allow-write` 可逐项审批创建和编辑。正文已流式显示，创建代码与编辑 Diff 在完整参数到达后展示。文件历史与回滚待实现。
+**当前进度 · Day27-C 已完成，下一节为 [Day27-D 事件与耗时](docs/roadmap.md)。** CLI 默认只读，`--allow-write` 可逐项审批创建和编辑。正文和分片返回的新文件代码可流式显示。编辑 Diff 和正式审批等待完整参数。文件历史与回滚待实现。
 
 ## 功能
 
@@ -922,7 +922,7 @@ SDK ChatCompletionChunk → StreamAccumulator → 完整 ChatCompletionMessage �
                          └─ 正文增量 → streamComplete → completeWithReliability → AgentEvent → CLI
 ```
 
-每次模型尝试独立累加 choice.index=0，按 tool_call.index 重组 id/name/arguments，拼接 content/refusal；记录 finish_reason，消费结束后仅接受 stop/tool_calls，工具参数仍由原执行层解析与校验。无事件回调时保持非流式。AgentEvent 按轮发送 model_start、text_delta、model_end（成功时，含 hasToolCalls）；Graph 通过 Runtime Context 注入回调，不写入 State。CLI 默认输出等待提示及正文增量，避免最终重复打印。工具仍在完整消息后串行执行，取消或失败不提交 Session；已经展示的部分正文不可撤回。
+每次模型尝试独立累加 choice.index=0，按 tool_call.index 重组 id/name/arguments，拼接 content/refusal；记录 finish_reason，消费结束后仅接受 stop/tool_calls，工具参数仍由原执行层解析与校验。无事件回调时保持非流式。AgentEvent 按轮发送 model_start、model_retry（重试时）、text_delta、tool_call_delta、model_end（成功时，含 hasToolCalls）；Graph 通过 Runtime Context 注入回调，不写入 State。CLI 默认输出等待提示及正文增量，避免最终重复打印。工具仍在完整消息后串行执行，取消或失败不提交 Session；已经展示的部分正文不可撤回。
 
 ### 7. 异常处理
 
@@ -997,9 +997,9 @@ Day 7 Bonus：学习者报告 MCP Playground 10/10（1666.26ms），真实 CLI 4
 - MCP 白名单不是 OS 沙箱；第三方包未锁定版本，第三方工具参数/执行级输出预算、可信进程隔离和 SDK 自动分页边界实测待补。
 - Skill 路径/类型/大小检查与读取之间仍存在 TOCTOU；尚无并发刷新控制、刷新取消、跨 Registry/Prompt 事务或显式目录信任审批。旧 Tool Message 中已加载的正文不会随刷新撤销；metadata/正文不是权限边界。CLI /skills 空列表目前仅显示数量 0，未单独输出空列表提示。
 
-- CLI 默认流式传输正文。工具参数通过 `tool_call_delta` 实时传到监听器，待完整消息到达后才展示审批，工具仍串行执行。
+- CLI 默认流式传输正文。创建文件时按收到分片的顺序排队，队首逐行显示“生成中，尚未写入”。单包返回直接展示正式审批。取消、失败和重试会丢弃预览缓存，已打印的行仍留在终端。待完整消息到达后才展示审批，工具仍串行执行。
 - 搜索先缓冲后解析，尚无流式提前终止、分页、结果排序或 Playground 噪声过滤；read_file 支持按行切片但仍整读受限文件。
-- Streaming Function Calling 仅处理 0 号候选与标准 function call；不展示 reasoning/refusal/工具参数增量或实际 Usage，未验证所有 Provider；异常或取消时不发送成功的 model_end。
+- Streaming Function Calling 仅处理 0 号候选与标准 function call；仅预览 create_file 的代码，不展示 reasoning/refusal、原始参数或实际 Usage，未验证所有 Provider；异常或取消时不发送成功的 model_end。
 - 自定义 Zod refine 约束不一定能导出至 JSON Schema；当前工厂采用同步解析，尚不支持异步校验。模型对工具权限的理解仍可能有误。
 - 已有基础文件访问控制、单次工具超时与取消，尚无生产级权限沙箱；非协作任务可能在超时后继续运行。
 - 工具错误反馈已实现，Day 7 真实模型已验证路径权限错误后的自主恢复。

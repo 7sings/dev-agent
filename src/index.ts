@@ -33,6 +33,7 @@ import {
 import { loadPluginConfig } from './plugins/config';
 import type { PluginInfo } from './plugins/manifest';
 
+import { createFilePreviewRenderer } from './cli/file-preview-renderer.js';
 import type { AgentEventHandler } from './core/agent-events';
 import { createWorkspaceToolOptions, resolveFileToolOptions } from './cli/workspace.js';
 import { createAssistantRenderer, formatReadHistory } from './cli/assistant-renderer.js';
@@ -240,10 +241,19 @@ try {
           default: {
             currentController = new AbortController();
             const renderer = await createAssistantRenderer();
+            const files = await createFilePreviewRenderer();
             let hasPrintedText = false;
             let lineOpen = false;
 
             const onEvent: AgentEventHandler = event => {
+              const preview = files.handle(event);
+              if (preview) {
+                if (lineOpen) {
+                  stdout.write(renderer.end() + '\n');
+                  lineOpen = false;
+                }
+                stdout.write(preview);
+              }
               switch (event.type) {
                 case 'model_start':
                   hasPrintedText = false;
@@ -251,11 +261,11 @@ try {
                   break;
 
                 case 'tool_call_delta':
-                  // 参数尚不完整，暂不渲染，也不进入审批。
+                case 'model_retry':
                   break;
 
                 case 'text_delta':
-                  if (!hasPrintedText) {
+                  if (!lineOpen) {
                     stdout.write('助手: ');
                     hasPrintedText = true;
                     lineOpen = true;
@@ -286,6 +296,7 @@ try {
               }
             } catch (error) {
               if (lineOpen) stdout.write(renderer.end() + '\n');
+              stdout.write(files.discard());
               if (currentController?.signal.aborted) {
                 console.log('[Agent] Task cancelled');
               } else {

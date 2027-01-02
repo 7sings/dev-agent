@@ -12,7 +12,7 @@ for (const [ext, name] of Object.entries(languages)) {
 aliases.set('bash', 'shellscript');
 
 // Load before the synchronous event callback starts, so tokens cannot overtake tool prompts.
-async function prepareColors(terminal: Terminal) {
+export async function prepareColors(terminal: Terminal) {
     const display = terminalDisplay(terminal);
     if (!display || display.depth < 8) return;
     const theme = display.light ? 'github-light' : 'github-dark';

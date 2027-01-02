@@ -9,6 +9,11 @@ export type AgentEvent =
         delta: ToolCallDelta;
     }
     | {
+        type: 'model_retry';
+        iteration: number;
+        attempt: number;
+    }
+    | {
         type: 'model_start';
         iteration: number;
     }

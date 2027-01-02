@@ -445,6 +445,7 @@ export class GraphAgentRuntime implements ResumableAgentRunner {
                 timeoutMs: context.llmTimeoutMs,
                 maxRetries: context.llmMaxRetries,
                 signal,
+                onRetry: attempt => onEvent?.({ type: 'model_retry', iteration, attempt }),
                 onToolCallDelta: onEvent
                     ? (delta, attempt) => onEvent({
                         type: 'tool_call_delta',

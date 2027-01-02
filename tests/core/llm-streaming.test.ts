@@ -1,3 +1,4 @@
+import { createFilePreviewRenderer } from '../../src/cli/file-preview-renderer.js';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -255,9 +256,11 @@ describe('LLMClient.streamComplete', () => {
         const session = new ChatSession(llm, 'system', agent);
         const before = session.getHistory();
         const events: AgentEvent[] = [];
+        const files = await createFilePreviewRenderer({ isTTY: false, columns: 80, getColorDepth: () => 1 });
+        let output = '';
         let approvals = 0;
         const ids = ['a', 'b'];
-        const first = ids.map(id => '{"fileName":"' + id + '.ts","content":"');
+        const first = ids.map(id => '{"fileName":"' + id + '.ts","content":"' + id + '\\n');
 
         async function* stream() {
             yield chunk({ tool_calls: ids.map((id, index) => ({
@@ -272,6 +275,8 @@ describe('LLMClient.streamComplete', () => {
                     delta: { index, toolCallId: id, toolName: 'create_file', argumentsDelta: first[index] },
                 })),
             ]);
+            expect(output).toContain('a.ts\n  │ a\n');
+            expect(output).not.toContain('b.ts');
             expect(approvals).toBe(0);
             expect(session.getHistory()).toEqual(before);
             expect(await readdir(root)).toEqual([]);
@@ -285,8 +290,12 @@ describe('LLMClient.streamComplete', () => {
             .mockResolvedValueOnce(createStream(chunk({ content: 'done' }, 'stop')));
         try {
             const answer = await session.sendWithTools('task', {
-                onEvent: event => events.push(event),
+                onEvent: event => {
+                    events.push(event);
+                    output += files.handle(event);
+                },
                 onApproval: async request => {
+                    expect(output).toContain('  │ A\n[生成中，尚未写入] b.ts\n  │ b\n  │ B\n');
                     approvals++;
                     return {
                         taskId: request.taskId, requestId: request.requestId,
